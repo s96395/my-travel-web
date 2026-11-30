@@ -180,3 +180,32 @@ test('選項與設定：登入才可讀，只有管理者可寫', async () => {
 test('管理者：看得到所有旅程（處理問題用）', async () => {
   await assertSucceeds(getDoc(trip('admin')));
 });
+
+/* ---------- 唯讀分享 ---------- */
+test('唯讀分享：不用登入就能讀，只有建立者能建立、更新、刪除', async () => {
+  const S = { tripId: 't1', ownerId: 'owner', trip: { title: '京都賞楓' }, items: [] };
+  const share = uid => doc(as(uid), 'shares/abc');
+  // 共編成員、外人都不能替這趟旅程建立分享，也不能冒用建立者的名義
+  await assertFails(setDoc(share('member'), { ...S, ownerId: 'member' }));
+  await assertFails(setDoc(share('stranger'), { ...S, ownerId: 'stranger' }));
+  await assertFails(setDoc(share('stranger'), S));
+  await assertSucceeds(setDoc(share('owner'), S));
+  // 任何人拿到代碼都能讀，但不能列出全部分享
+  await assertSucceeds(getDoc(share(null)));
+  await assertSucceeds(getDoc(share('stranger')));
+  await assertFails(getDocs(collection(as(null), 'shares')));
+  await assertFails(getDocs(collection(as('stranger'), 'shares')));
+  // 只有建立者能更新，不能把分享改掛到別的旅程或別人名下
+  await assertFails(updateDoc(share('member'), { trip: { title: '亂改' } }));
+  await assertFails(updateDoc(share(null), { trip: { title: '亂改' } }));
+  await assertFails(updateDoc(share('owner'), { tripId: 't2' }));
+  await assertFails(updateDoc(share('owner'), { ownerId: 'member' }));
+  await assertSucceeds(updateDoc(share('owner'), { trip: { title: '京都賞楓 2' } }));
+  // 建立者在旅程主檔記分享代碼
+  await assertSucceeds(updateDoc(trip('owner'), { shareId: 'abc' }));
+  await assertFails(updateDoc(trip('member'), { shareId: 'xyz' }));
+  // 只有建立者能關閉
+  await assertFails(deleteDoc(share('member')));
+  await assertFails(deleteDoc(share(null)));
+  await assertSucceeds(deleteDoc(share('owner')));
+});

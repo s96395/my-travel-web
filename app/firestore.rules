@@ -126,6 +126,26 @@ service cloud.firestore {
     }
 
     // ============================================================
+    // shares：唯讀分享，整理過可以公開的旅程內容
+    // 任何人拿到連結（分享代碼）都能讀，不用登入；不能列出全部分享
+    // 只有那趟旅程的建立者能建立、更新、刪除，tripId 與 ownerId 不能改
+    // ============================================================
+    match /shares/{shareId} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.tripId is string
+        && get(/databases/$(database)/documents/trips/$(request.resource.data.tripId)).data.get('ownerId', '') == request.auth.uid;
+      allow update: if signedIn()
+        && resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.tripId == resource.data.tripId
+        && get(/databases/$(database)/documents/trips/$(resource.data.tripId)).data.get('ownerId', '') == request.auth.uid;
+      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+    }
+
+    // ============================================================
     // users：登入者可讀單一使用者的暱稱，不能列出整份清單；只能寫自己的
     // 只允許存暱稱，不存 Email、大頭照等個資
     // ============================================================
