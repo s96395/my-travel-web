@@ -20,6 +20,25 @@ export function companionsOf(S, trip) {
 
 export const inviteUrl = trip => `${location.origin}${location.pathname}#/join/${trip.id}/${trip.raw.shareKey || ''}`;
 
+// 唯讀分享的連結：不用登入就能看（分享頁在 #/s/<代碼>）
+export const shareUrl = id => `${location.origin}${location.pathname}#/s/${id}`;
+
+// 分享給別人看：只有建立者能開；每次按分享都會把內容更新成最新的再複製連結，連結不變
+function shareCard(S, trip, off) {
+  const t = trip.raw, id = t.shareId || '';
+  return `<section class="card">
+    <div class="sec-h"><h2>分享給別人看</h2>${id ? '<span class="tag good">分享中</span>' : ''}</div>
+    <p class="small muted" style="margin:6px 0 0">產生一個連結，對方不用登入就能看每天行程、地圖、班機和住宿，但不能修改。支出、同行者名字、訂位代號和住宿確認碼都不會公開。</p>
+    <label class="row" style="gap:8px;margin-top:10px;align-items:center"><input type="checkbox" id="share-notes" style="accent-color:var(--accent);width:18px;height:18px" ${t.shareNotes === false ? '' : 'checked'} ${off}><span>顯示備註</span></label>
+    <div class="field" style="margin-top:10px">
+      <button type="button" class="btn primary" data-act="shareTrip" ${off}>${ICON.link}${id ? '更新內容並複製連結' : '分享行程'}</button>
+      ${id ? `<input class="input data small" id="share-url" style="font-size:12px;padding:6px 10px;color:var(--muted)" readonly value="${esc(shareUrl(id))}" aria-label="分享連結">
+      <p class="small muted" style="margin:0">行程改過以後，再按一次上面的按鈕，對方看到的才會更新。</p>
+      <button type="button" class="btn sm danger" data-act="closeShare" ${off} style="justify-self:start">關閉分享</button>` : ''}
+    </div>
+  </section>`;
+}
+
 export function renderMore(S, trip) {
   const t = trip.raw, uid = S.user.uid, owner = t.ownerId === uid, off = S.offline ? 'disabled' : '';
   const people = participantsOf(t);
@@ -43,7 +62,7 @@ export function renderMore(S, trip) {
     ${owner ? `<button type="button" class="danger" data-act="delTrip" ${off}><span>${ICON.trash}</span><span class="grow"><b>刪除這趟旅程</b></span>${ICON.chev}</button>` : ''}
   </section>
   </div>
-  <section class="card">
+  <div class="morecol"><section class="card">
     <div class="sec-h"><h2>共編成員</h2></div>
     <div class="pertable divide" style="margin-top:6px">${memberUids(t).map((u, i) => `
       <div class="r"><span class="who">${avatar(boundTo(t, u) || { name: nameOf(u), uid: u }, i)}<span>${esc(nameOf(u))}</span>${u === uid ? '<span class="tag accent">我</span>' : ''}<span class="tag">${u === t.ownerId ? '建立者' : '共編成員'}</span></span>
@@ -54,6 +73,7 @@ export function renderMore(S, trip) {
       <button type="button" class="btn primary" data-act="copyInvite">${ICON.link}複製邀請連結</button>
       <input class="input data small" id="invite" readonly value="${esc(inviteUrl(trip))}" aria-label="邀請連結"></div>` : ''}
   </section>
+  ${owner ? shareCard(S, trip, off) : ''}</div>
   </div>`;
 }
 
