@@ -121,6 +121,7 @@ export async function drawShareMap(S) {
   if (!data || !document.getElementById('shmap')) return;
   const days = daysOf(data), d = days.includes(S.sday) ? S.sday : 1;
   const m = await import('../ui/map.js');
+  await m.loadApi().catch(() => null); // 這天只有 Google 地圖連結、沒有地點代碼時也要載入地圖
   const pts = [];
   const stops = dayStops(data, d).filter(x => x.n);
   for (const it of stops) { const c = await where(m, it); if (c) pts.push({ ...c, n: it.n, title: it.title }); }
