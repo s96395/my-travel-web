@@ -1,14 +1,12 @@
-// 唯讀分享頁（#/s/<分享代碼>）：不用登入，看別人分享的每天行程、地圖、班機和住宿，不能修改
+// 唯讀分享頁（#/s/<分享代碼>）：不用登入，看別人分享的每天行程、班機和住宿，不能修改
 // 內容來自 shares/{代碼}（data/share.js 整理過，沒有支出、同行者名字、訂位代號）
-// 地圖座標不存在分享內容裡，打開時用 Google 地點代碼重查（Google 規定座標最多存 30 天）
+// 不放地圖：每次有人打開都會用到建立者的 Google 額度；導航按鈕打開對方自己的地圖 App
 import { esc, ICON } from '../ui/dom.js';
 import { art } from '../ui/scene.js';
 import { viewTrip } from '../lib/trips.js';
 import { parseDate, toDateString, daysBetween, monthDay } from '../lib/dates.js';
 import { navHref, MEAL_LABEL } from '../lib/itinerary.js';
-import { coordsFromUrl, findCoords } from '../lib/places.js';
 import { sortFlights, sortStays, nights, flightMinutes, durationText } from '../lib/flights.js';
-import { mapsKey } from '../firebase.js';
 
 const MEAL_EMO = { food: '🍴', sight: '📷', shop: '🛍️', station: '🚉' };
 const TYPE_ICON = { attraction: 'pin', restaurant: 'food', cafe: 'cafe', shopping: 'shop', transport: 'train', stay: 'bed', other: 'note' };
@@ -48,11 +46,19 @@ function card(it, data) {
     <h3>${it.must ? '<span title="重點">⭐</span> ' : ''}${MEAL_EMO[it.meal] ? `<span title="${MEAL_LABEL[it.meal]}">${MEAL_EMO[it.meal]}</span> ` : ''}${esc(it.title)}</h3>
     ${note ? `<p class="shnote">${esc(note)}</p>` : ''}
     <span class="shico" aria-hidden="true">${icon}</span>
-    <div class="shacts"><a class="btn sm" data-nav="${it.n}" href="${esc(stopNav(it, t))}" target="_blank" rel="noopener">${ICON.map}導航</a></div>
+    <div class="shacts"><a class="btn sm" href="${esc(stopNav(it, t))}" target="_blank" rel="noopener">${ICON.map}導航</a></div>
   </div>`;
 }
-// 導航連結：查到座標後用座標（韓國地點導向 Naver 時比較準）
-const stopNav = (it, t) => navHref({ title: it.title, area: it.area, address: it.mapUrl || '', placeId: it.placeId || '', ...(geo.get(it.placeId || it.mapUrl) || {}) }, t.city, t.country);
+const stopNav = (it, t) => navHref({ title: it.title, area: it.area, address: it.mapUrl || '', placeId: it.placeId || '' }, t.city, t.country);
+
+// 今日路線示意：照順序把站用號碼和虛線連起來，最後接當晚住宿；只看順序，不是實際位置（不用 Google，不花額度）
+function route(its, stay) {
+  const stops = its.filter(it => it.n);
+  if (stops.length < 2) return '';
+  const li = stops.map(it => `<li><span class="shno">${it.n}</span>${esc(it.title)}</li>`);
+  if (stay) li.push(`<li class="end">${ICON.bed}${esc(stay.name)}</li>`);
+  return `<ol class="shroute" aria-label="今日路線">${li.join('')}</ol>`;
+}
 
 function planView(S, data) {
   const t = data.trip || {}, days = daysOf(data), d = days.includes(S.sday) ? S.sday : 1;
@@ -63,8 +69,7 @@ function planView(S, data) {
   return `<div class="shpills" role="group" aria-label="選擇天數">${pills}</div>
   <div class="shbody">
     <div class="shday"><span class="small muted">第 ${d} 天${date ? `・${esc(monthDay(date))}` : ''}</span><h2>${esc(areas.join('、') || `第 ${d} 天`)}</h2></div>
-    ${mapsKey && its.some(it => it.placeId || it.mapUrl) ? '<div class="shmap" id="shmap"></div>' : ''}
-    ${stay ? `<p class="shstay small muted">${ICON.bed}住 <b>${esc(stay.name)}</b></p>` : ''}
+    ${route(its, stay) || (stay ? `<p class="shstay small muted">${ICON.bed}住 <b>${esc(stay.name)}</b></p>` : '')}
     ${its.length ? its.map(it => card(it, data)).join('') : '<p class="muted" style="text-align:center">這天還沒有安排行程</p>'}
   </div>`;
 }
@@ -98,51 +103,4 @@ export function renderShare(S) {
   ${tab === 'plan' ? planView(S, data) : moveView(data)}
   <p class="shfoot small muted">${upd ? `最後更新 ${upd}<br>` : ''}用「沈迷旅行」規劃・<a href="#/">我也要規劃旅程</a></p>
   <nav class="shtabs"><button type="button" data-act="stab" data-v="plan" aria-pressed="${tab === 'plan'}">${ICON.cal}行程</button><button type="button" data-act="stab" data-v="move" aria-pressed="${tab === 'move'}">${ICON.plane}交通住宿</button></nav></div>`;
-}
-
-/* ---------- 地圖：當天有地點代碼或 Google 地圖連結的站插號碼針，照順序用虛線連起來 ---------- */
-const geo = new Map(); // 地點代碼（或連結）→ 座標，只存在這次開著的網頁
-let gmap, gbox, marks = [], line = null, lastKey = '', seq = 0;
-
-async function where(m, it) {
-  const k = it.placeId || it.mapUrl;
-  if (!k) return null;
-  if (!geo.has(k)) {
-    // 短網址（maps.app.goo.gl）要先展開才讀得到座標
-    const c = it.placeId ? await m.locateById(it.placeId).catch(() => null)
-      : coordsFromUrl(it.mapUrl) || (await findCoords([{ url: it.mapUrl }]).catch(() => [null]))[0];
-    geo.set(k, c && c !== 'off' ? { lat: c.lat, lng: c.lng } : null);
-  }
-  return geo.get(k);
-}
-
-export async function drawShareMap(S) {
-  const my = ++seq, data = S.share?.data;
-  if (!data || !document.getElementById('shmap')) return;
-  const days = daysOf(data), d = days.includes(S.sday) ? S.sday : 1;
-  const m = await import('../ui/map.js');
-  await m.loadApi().catch(() => null); // 這天只有 Google 地圖連結、沒有地點代碼時也要載入地圖
-  const pts = [];
-  const stops = dayStops(data, d).filter(x => x.n);
-  for (const it of stops) { const c = await where(m, it); if (c) pts.push({ ...c, n: it.n, title: it.title }); }
-  const slot = document.getElementById('shmap'), g = window.google?.maps;
-  if (my !== seq || !slot) return;
-  // 座標查到後更新導航連結（第一次打開這天時卡片已先畫好）
-  stops.forEach(it => { const a = document.querySelector(`.shbody [data-nav="${it.n}"]`); if (a) a.href = stopNav(it, data.trip || {}); });
-  if (!g || !pts.length) { slot.hidden = true; return; }
-  if (!gmap) {
-    gbox = document.createElement('div');
-    gbox.style.cssText = 'width:100%;height:100%';
-    gmap = new g.Map(gbox, { center: pts[0], zoom: 14, mapTypeControl: false, streetViewControl: false, fullscreenControl: false, clickableIcons: false, gestureHandling: 'cooperative' });
-  }
-  if (gbox.parentNode !== slot) slot.appendChild(gbox);
-  const key = JSON.stringify(pts);
-  if (key === lastKey) return;
-  lastKey = key;
-  marks.forEach(x => x.setMap(null)); line?.setMap(null);
-  marks = pts.map(p => new g.Marker({ map: gmap, position: p, title: `${p.n}. ${p.title}`, zIndex: 10 + p.n,
-    label: { text: String(p.n), color: '#fff', fontSize: '12px', fontWeight: '700' },
-    icon: { path: g.SymbolPath.CIRCLE, scale: 12, fillColor: '#e8792b', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2 } }));
-  line = pts.length > 1 ? new g.Polyline({ map: gmap, path: pts, strokeOpacity: 0, icons: [{ icon: { path: 'M 0,-1 0,1', strokeColor: '#e8792b', strokeOpacity: 0.9, strokeWeight: 3, scale: 3 }, offset: '0', repeat: '14px' }] }) : null;
-  if (pts.length === 1) { gmap.setCenter(pts[0]); gmap.setZoom(15); } else { const b = new g.LatLngBounds(); pts.forEach(p => b.extend(p)); gmap.fitBounds(b, 40); }
 }
