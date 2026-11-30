@@ -1913,10 +1913,14 @@ const actions = {
   async shareTrip(el) {
     const trip = curTrip();
     if (!trip || S.offline) return;
+    // 行程、班機、住宿還在讀取時先不分享，避免把不完整的內容蓋掉
+    if (S.loadingItems || S.loadingMove) { toast('行程還在讀取，請稍等一下再按'); return; }
     el.disabled = true;
     try {
+      // 讀封面要等一下，先把這趟的資料抓好，途中切到別趟旅程也不會混進去
+      const src = { trip: trip.raw, items: S.items, flights: allFlights(S, trip), stays: allStays(S, trip), showNotes: trip.raw.shareNotes !== false };
       const cover = S.covers[trip.id] || await loadCover(trip.id).catch(() => null);
-      const data = buildShare({ trip: trip.raw, items: S.items, flights: allFlights(S, trip), stays: allStays(S, trip), cover, showNotes: trip.raw.shareNotes !== false });
+      const data = buildShare({ ...src, cover });
       const id = await publishShare(trip.id, S.user.uid, data, trip.raw.shareId || '');
       try { await navigator.clipboard.writeText(shareUrl(id)); toast('已更新分享內容，連結已複製'); } catch { toast('已更新分享內容，請長按連結自行複製'); }
     } catch (err) { console.error(err); toast('分享失敗，請稍後再試'); }
