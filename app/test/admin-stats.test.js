@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import crypto from 'node:crypto';
 
-const { checkIdToken, countUsers } = createRequire(import.meta.url)('../../api/admin-stats.js');
+const { checkIdToken, countUsers, ptStarts, mapsUsage } = createRequire(import.meta.url)('../../api/admin-stats.js');
 
 const DAY = 86400000;
 const now = Date.parse('2026-11-30T00:00:00Z');
@@ -15,7 +15,7 @@ test('算使用人數：取登入與自動更新登入比較晚的時間', () =>
     { createdAt: String(now - 200 * DAY), lastLoginAt: String(now - 100 * DAY) },
     {},
   ];
-  assert.deepEqual(countUsers(users, now), { total: 4, active1: 1, active7: 1, active30: 2, new30: 1 });
+  assert.deepEqual(countUsers(users, now), { total: 4, truncated: false, active1: 1, active7: 1, active30: 2, new30: 1 });
 });
 
 test('檢查登入權杖：簽章、專案、過期', () => {
@@ -36,4 +36,31 @@ test('檢查登入權杖：簽章、專案、過期', () => {
   const other = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey;
   assert.equal(checkIdToken(make(good, 'k1', other), certs, 'p1', sec), '');
   assert.equal(checkIdToken('abc', certs, 'p1', sec), '');
+});
+
+test('超過 5 萬個帳號時標示數字不完整', () => {
+  const users = [{}];
+  users.truncated = true;
+  assert.equal(countUsers(users, now).truncated, true);
+});
+
+test('太平洋時間換日、換月（冬令、夏令）', () => {
+  // 台灣 11/30 下午 4 點＝太平洋 11/30 凌晨 0 點
+  assert.deepEqual(ptStarts(Date.parse('2026-11-30T08:30:00Z')), { day: Date.parse('2026-11-30T08:00:00Z'), month: Date.parse('2026-11-01T07:00:00Z') });
+  // 太平洋 11/29 晚上 11 點還算 11/29
+  assert.equal(ptStarts(Date.parse('2026-11-30T07:00:00Z')).day, Date.parse('2026-11-29T08:00:00Z'));
+  assert.deepEqual(ptStarts(Date.parse('2026-07-15T12:00:00Z')), { day: Date.parse('2026-07-15T07:00:00Z'), month: Date.parse('2026-07-01T07:00:00Z') });
+});
+
+test('地圖 API 次數對應到中文名稱，對不到的放其他', () => {
+  const rows = mapsUsage({
+    'maps-backend.googleapis.com|google.maps.MapService.Load': 120,
+    'places.googleapis.com|google.maps.places.v1.Places.GetPlace': 30,
+    'places.googleapis.com|google.maps.places.v1.Places.GetPhotoMedia': 8,
+    'places.googleapis.com|google.maps.places.v1.Places.SearchText': 5,
+    'places.googleapis.com|google.maps.places.v1.Places.AutocompletePlaces': 40,
+    'places.googleapis.com|google.maps.places.v1.Places.SearchNearby': 2,
+  });
+  assert.deepEqual(rows.map(r => [r.key, r.count]), [['map', 120], ['details', 30], ['photo', 8], ['search', 5], ['autocomplete', 40], ['other', 2]]);
+  assert.equal(mapsUsage({}).length, 5);
 });
