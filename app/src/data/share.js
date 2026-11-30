@@ -2,7 +2,7 @@
 // 旅程主檔有邀請碼和同行者名字，不能直接給外人讀，所以只複製能公開的欄位
 // 不放：支出、待辦、行李、潛水、票券、同行者與建立者名字、訂位代號、住宿確認碼／密碼／地址
 // 不放座標（Google 規定最多存 30 天），看的人打開時用地點代碼重查
-import { doc, getDoc, setDoc, deleteDoc, updateDoc, deleteField, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, writeBatch, deleteField, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import { itemsOfDay, isMapLink } from '../lib/itinerary.js';
 
@@ -39,17 +39,22 @@ export function buildShare({ trip, items, flights, stays, cover, showNotes }) {
 }
 
 // 分享或更新：每次按分享都重新寫一次內容；分享代碼記在旅程主檔，之後連結不變
+// 內容和旅程主檔的代碼一起寫入，不會只寫成一半
 export async function publishShare(tripId, uid, data, shareId) {
   const id = shareId || newShareId();
-  await setDoc(doc(db, 'shares', id), { ...data, tripId, ownerId: uid, updatedAt: serverTimestamp() });
-  if (!shareId) await updateDoc(doc(db, 'trips', tripId), { shareId: id });
+  const b = writeBatch(db);
+  b.set(doc(db, 'shares', id), { ...data, tripId, ownerId: uid, updatedAt: serverTimestamp() });
+  if (!shareId) b.update(doc(db, 'trips', tripId), { shareId: id });
+  await b.commit();
   return id;
 }
 
-// 關閉分享：刪掉內容，舊連結就打不開；之後再分享會換新代碼
+// 關閉分享：刪掉內容並清掉旅程主檔的代碼，舊連結就打不開；之後再分享會換新代碼
 export async function closeShare(tripId, shareId) {
-  await deleteDoc(doc(db, 'shares', shareId));
-  await updateDoc(doc(db, 'trips', tripId), { shareId: deleteField() });
+  const b = writeBatch(db);
+  b.delete(doc(db, 'shares', shareId));
+  b.update(doc(db, 'trips', tripId), { shareId: deleteField() });
+  await b.commit();
 }
 
 // 看分享：不用登入

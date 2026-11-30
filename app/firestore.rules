@@ -128,21 +128,29 @@ service cloud.firestore {
     // ============================================================
     // shares：唯讀分享，整理過可以公開的旅程內容
     // 任何人拿到連結（分享代碼）都能讀，不用登入；不能列出全部分享
-    // 只有那趟旅程的建立者能建立、更新、刪除，tripId 與 ownerId 不能改
+    // 旅程還在、而且旅程主檔記的 shareId 就是這一份才讀得到：旅程刪掉或關閉分享後，留下的內容也打不開
+    // 建立、更新、刪除看旅程「現在」的建立者（建立者刪帳號轉給別人後，新建立者也能管理）；tripId 不能改
     // ============================================================
+    function shareTrip(tripId) {
+      return get(/databases/$(database)/documents/trips/$(tripId)).data;
+    }
     match /shares/{shareId} {
-      allow get: if true;
+      allow get: if exists(/databases/$(database)/documents/trips/$(resource.data.tripId))
+        && shareTrip(resource.data.tripId).get('shareId', '') == shareId;
       allow list: if false;
       allow create: if signedIn()
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.tripId is string
-        && get(/databases/$(database)/documents/trips/$(request.resource.data.tripId)).data.get('ownerId', '') == request.auth.uid;
+        && shareTrip(request.resource.data.tripId).get('ownerId', '') == request.auth.uid;
       allow update: if signedIn()
-        && resource.data.ownerId == request.auth.uid
-        && request.resource.data.ownerId == resource.data.ownerId
         && request.resource.data.tripId == resource.data.tripId
-        && get(/databases/$(database)/documents/trips/$(resource.data.tripId)).data.get('ownerId', '') == request.auth.uid;
-      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+        && request.resource.data.ownerId == request.auth.uid
+        && shareTrip(resource.data.tripId).get('ownerId', '') == request.auth.uid;
+      // 旅程已經刪掉時，原本的建立者還能清掉
+      allow delete: if signedIn()
+        && (exists(/databases/$(database)/documents/trips/$(resource.data.tripId))
+          ? shareTrip(resource.data.tripId).get('ownerId', '') == request.auth.uid
+          : resource.data.ownerId == request.auth.uid);
     }
 
     // ============================================================

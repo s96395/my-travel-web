@@ -182,7 +182,7 @@ test('管理者：看得到所有旅程（處理問題用）', async () => {
 });
 
 /* ---------- 唯讀分享 ---------- */
-test('唯讀分享：不用登入就能讀，只有建立者能建立、更新、刪除', async () => {
+test('唯讀分享：旅程記著這份代碼時不用登入就能讀，只有建立者能建立、更新、刪除', async () => {
   const S = { tripId: 't1', ownerId: 'owner', trip: { title: '京都賞楓' }, items: [] };
   const share = uid => doc(as(uid), 'shares/abc');
   // 共編成員、外人都不能替這趟旅程建立分享，也不能冒用建立者的名義
@@ -190,7 +190,10 @@ test('唯讀分享：不用登入就能讀，只有建立者能建立、更新�
   await assertFails(setDoc(share('stranger'), { ...S, ownerId: 'stranger' }));
   await assertFails(setDoc(share('stranger'), S));
   await assertSucceeds(setDoc(share('owner'), S));
-  // 任何人拿到代碼都能讀，但不能列出全部分享
+  // 旅程主檔還沒記代碼時讀不到；記了之後任何人都能讀，但不能列出全部分享
+  await assertFails(getDoc(share(null)));
+  await assertSucceeds(updateDoc(trip('owner'), { shareId: 'abc' }));
+  await assertFails(updateDoc(trip('member'), { shareId: 'xyz' }));
   await assertSucceeds(getDoc(share(null)));
   await assertSucceeds(getDoc(share('stranger')));
   await assertFails(getDocs(collection(as(null), 'shares')));
@@ -201,11 +204,33 @@ test('唯讀分享：不用登入就能讀，只有建立者能建立、更新�
   await assertFails(updateDoc(share('owner'), { tripId: 't2' }));
   await assertFails(updateDoc(share('owner'), { ownerId: 'member' }));
   await assertSucceeds(updateDoc(share('owner'), { trip: { title: '京都賞楓 2' } }));
-  // 建立者在旅程主檔記分享代碼
-  await assertSucceeds(updateDoc(trip('owner'), { shareId: 'abc' }));
-  await assertFails(updateDoc(trip('member'), { shareId: 'xyz' }));
   // 只有建立者能關閉
   await assertFails(deleteDoc(share('member')));
   await assertFails(deleteDoc(share(null)));
   await assertSucceeds(deleteDoc(share('owner')));
+});
+test('唯讀分享：旅程刪掉或換了代碼後，舊內容就讀不到', async () => {
+  const S = { tripId: 't1', ownerId: 'owner', trip: { title: '京都賞楓' }, items: [] };
+  await assertSucceeds(setDoc(doc(as('owner'), 'shares/abc'), S));
+  await assertSucceeds(updateDoc(trip('owner'), { shareId: 'abc' }));
+  await assertSucceeds(getDoc(doc(as(null), 'shares/abc')));
+  await assertSucceeds(updateDoc(trip('owner'), { shareId: 'new' }));
+  await assertFails(getDoc(doc(as(null), 'shares/abc')));
+  await assertSucceeds(updateDoc(trip('owner'), { shareId: 'abc' }));
+  await assertSucceeds(deleteDoc(trip('owner')));
+  await assertFails(getDoc(doc(as(null), 'shares/abc')));
+  // 旅程沒了，原本的建立者還能清掉
+  await assertFails(deleteDoc(doc(as('member'), 'shares/abc')));
+  await assertSucceeds(deleteDoc(doc(as('owner'), 'shares/abc')));
+});
+test('唯讀分享：建立者轉給別人後，由新建立者管理', async () => {
+  const S = { tripId: 't1', ownerId: 'owner', trip: { title: '京都賞楓' }, items: [] };
+  await env.withSecurityRulesDisabled(async ctx => {
+    await setDoc(doc(ctx.firestore(), 'shares/abc'), S);
+    await updateDoc(doc(ctx.firestore(), 'trips/t1'), { ownerId: 'member', shareId: 'abc' });
+  });
+  await assertFails(updateDoc(doc(as('owner'), 'shares/abc'), { trip: { title: '舊的' } }));
+  await assertFails(deleteDoc(doc(as('owner'), 'shares/abc')));
+  await assertSucceeds(updateDoc(doc(as('member'), 'shares/abc'), { ownerId: 'member', trip: { title: '新的' } }));
+  await assertSucceeds(deleteDoc(doc(as('member'), 'shares/abc')));
 });
