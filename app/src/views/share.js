@@ -6,7 +6,7 @@ import { art } from '../ui/scene.js';
 import { viewTrip } from '../lib/trips.js';
 import { parseDate, toDateString, daysBetween, monthDay } from '../lib/dates.js';
 import { navHref, MEAL_LABEL } from '../lib/itinerary.js';
-import { coordsFromUrl } from '../lib/places.js';
+import { coordsFromUrl, findCoords } from '../lib/places.js';
 import { sortFlights, sortStays, nights, flightMinutes, durationText } from '../lib/flights.js';
 import { mapsKey } from '../firebase.js';
 
@@ -43,15 +43,16 @@ function card(it, data) {
   const icon = ICON[MEAL_ICON[it.meal] || TYPE_ICON[it.type] || 'pin'];
   const when = it.time ? `<span class="data">${esc(it.time)}</span><span class="tag good">已預約</span>` : it.timeText ? `<span class="small muted">${esc(it.timeText)}</span>` : '';
   const note = [it.tip, it.note].filter(Boolean).join('\n');
-  const nav = navHref({ title: it.title, area: it.area, address: it.mapUrl || '', placeId: it.placeId || '', ...(geo.get(it.placeId || it.mapUrl) || {}) }, t.city, t.country);
   return `<div class="shcard">
     <div class="shmeta"><span class="shno">${it.n}</span>${when}</div>
     <h3>${it.must ? '<span title="重點">⭐</span> ' : ''}${MEAL_EMO[it.meal] ? `<span title="${MEAL_LABEL[it.meal]}">${MEAL_EMO[it.meal]}</span> ` : ''}${esc(it.title)}</h3>
     ${note ? `<p class="shnote">${esc(note)}</p>` : ''}
     <span class="shico" aria-hidden="true">${icon}</span>
-    <div class="shacts"><a class="btn sm" href="${esc(nav)}" target="_blank" rel="noopener">${ICON.map}導航</a></div>
+    <div class="shacts"><a class="btn sm" data-nav="${it.n}" href="${esc(stopNav(it, t))}" target="_blank" rel="noopener">${ICON.map}導航</a></div>
   </div>`;
 }
+// 導航連結：查到座標後用座標（韓國地點導向 Naver 時比較準）
+const stopNav = (it, t) => navHref({ title: it.title, area: it.area, address: it.mapUrl || '', placeId: it.placeId || '', ...(geo.get(it.placeId || it.mapUrl) || {}) }, t.city, t.country);
 
 function planView(S, data) {
   const t = data.trip || {}, days = daysOf(data), d = days.includes(S.sday) ? S.sday : 1;
@@ -107,7 +108,9 @@ async function where(m, it) {
   const k = it.placeId || it.mapUrl;
   if (!k) return null;
   if (!geo.has(k)) {
-    const c = it.placeId ? await m.locateById(it.placeId).catch(() => null) : coordsFromUrl(it.mapUrl);
+    // 短網址（maps.app.goo.gl）要先展開才讀得到座標
+    const c = it.placeId ? await m.locateById(it.placeId).catch(() => null)
+      : coordsFromUrl(it.mapUrl) || (await findCoords([{ url: it.mapUrl }]).catch(() => [null]))[0];
     geo.set(k, c && c !== 'off' ? { lat: c.lat, lng: c.lng } : null);
   }
   return geo.get(k);
@@ -118,11 +121,13 @@ export async function drawShareMap(S) {
   if (!data || !document.getElementById('shmap')) return;
   const days = daysOf(data), d = days.includes(S.sday) ? S.sday : 1;
   const m = await import('../ui/map.js');
-  await m.loadApi().catch(() => null);
   const pts = [];
-  for (const it of dayStops(data, d).filter(x => x.n)) { const c = await where(m, it); if (c) pts.push({ ...c, n: it.n, title: it.title }); }
+  const stops = dayStops(data, d).filter(x => x.n);
+  for (const it of stops) { const c = await where(m, it); if (c) pts.push({ ...c, n: it.n, title: it.title }); }
   const slot = document.getElementById('shmap'), g = window.google?.maps;
   if (my !== seq || !slot) return;
+  // 座標查到後更新導航連結（第一次打開這天時卡片已先畫好）
+  stops.forEach(it => { const a = document.querySelector(`.shbody [data-nav="${it.n}"]`); if (a) a.href = stopNav(it, data.trip || {}); });
   if (!g || !pts.length) { slot.hidden = true; return; }
   if (!gmap) {
     gbox = document.createElement('div');

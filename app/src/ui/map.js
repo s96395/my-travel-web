@@ -17,7 +17,7 @@ const nearMarks = [];
 // 搜尋此區域：只篩自己的收藏，不查 Google；wBox 是按下時的地圖範圍
 let wBtn, wBar, wLegend, wBox = null, wHtml = '';
 
-export function loadApi() {
+function loadApi() {
   ready ??= new Promise((ok, fail) => {
     window.__gmapsReady = ok;
     // 金鑰錯誤或沒開啟 Maps JavaScript API 時，Google 會呼叫這個
