@@ -37,7 +37,7 @@ import { perPerson } from './lib/expenses.js';
 import { participantsOf } from './lib/trips.js';
 import { buildIcs } from './lib/ics.js';
 import { buildTripText } from './lib/tripText.js';
-import { accountSheet, installSheet, privacySheet, delAccountSheet, newTripSheet, readTripForm } from './views/sheets.js';
+import { accountSheet, installSheet, privacySheet, delAccountSheet, newTripSheet, readTripForm, isAdminOf, loadAdminStats, adminSheet } from './views/sheets.js';
 import { downloadTrip, listOffline, removeOffline, saveAccount, readAccount, clearOffline } from './data/offline.js';
 import { shrinkImage, loadCover, saveCover } from './data/cover.js';
 import { buildShare, publishShare, closeShare, loadShare } from './data/share.js';
@@ -1043,6 +1043,13 @@ const actions = {
     toast('已登出');
   },
   account: () => accountSheet(S),
+  // 後台：只有管理者看得到按鈕，資料由伺服器再檢查一次
+  async admin() {
+    adminSheet(null);
+    let st;
+    try { st = await loadAdminStats(); } catch (err) { st = { error: err.message }; }
+    if (sheetOpen() && document.querySelector('#layer h2')?.textContent === '後台') adminSheet(st);
+  },
   // 帳號選單在旅程裡打開時，直接重看旅程頁導覽；在首頁就從首頁開始
   tourHome() { if (S.view === 'trip' && curTrip()) actions.tourTrip(); else { closeSheet(); startTour('Home'); } },
   tourTripFromHome() {
@@ -2352,6 +2359,8 @@ async function boot() {
     stopAll();
     S.user = user;
     S.nickname = user ? await nicknameOf(user) : '';
+    S.isAdmin = false;
+    if (user && !S.localOnly) isAdminOf(user.uid).then(v => { if (S.user === user) S.isAdmin = v; });
     S.ready = true;
     S.dl = {}; dlChecked = false; dlReady = false;
     if (user) { startWatching(user); loadOffline(user); }

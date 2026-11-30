@@ -1,4 +1,6 @@
-// 底部彈出的選單與表單：帳號、加到主畫面、新增與編輯旅程
+// 底部彈出的選單與表單：帳號、加到主畫面、新增與編輯旅程、後台
+import { doc, getDoc } from 'firebase/firestore';
+import { auth, db } from '../firebase.js';
 import { esc, openSheet, $ } from '../ui/dom.js';
 import { TRIP_TYPES, TRIP_STATUSES, TYPE_ICON } from '../lib/trips.js';
 import { countryNames, matchPlaces } from '../lib/world.js';
@@ -12,6 +14,7 @@ export function accountSheet(S) {
     <div class="field"><span class="label">外觀</span><div class="row" style="flex-wrap:wrap;gap:6px">${[['', '跟著系統'], ['light', '淺色'], ['dark', '深色']].map(([v, t]) => `<button type="button" class="chip" data-act="theme" data-v="${v}" aria-pressed="${(S.theme || '') === v}">${t}</button>`).join('')}</div></div>
     <button type="button" class="btn" data-act="install">📲 加到手機主畫面</button>
     <button type="button" class="btn" data-act="tourHome">💡 重看操作導覽</button>
+    ${S.isAdmin ? `<button type="button" class="btn" data-act="admin" ${S.offline ? 'disabled' : ''}>📊 後台</button>` : ''}
     ${S.env !== 'production' ? `<button type="button" class="btn" data-act="sample" ${S.offline ? 'disabled' : ''}>載入範例旅程</button>
       <p class="small muted" style="margin:0">範例旅程只會出現在測試環境，方便檢查畫面。</p>` : ''}
     <button type="button" class="btn" data-act="privacy">隱私權說明</button>
@@ -116,4 +119,64 @@ export function readTripForm() {
   }
   form.status = $('#ntStatus [aria-pressed="true"]')?.dataset.t || '規劃中';
   return form;
+}
+
+// 管理者名單在 roles/{uid}（只能從 Firebase 主控台設定，規則只讓本人讀自己那份）
+export async function isAdminOf(uid) {
+  try { const r = await getDoc(doc(db, 'roles', uid)); return r.exists() && r.data().role === 'admin'; } catch { return false; }
+}
+
+// 後台數字由伺服器端 api/admin-stats 去查，這裡只顯示
+export async function loadAdminStats() {
+  const token = await auth.currentUser.getIdToken();
+  const r = await fetch('/api/admin-stats', { headers: { authorization: `Bearer ${token}` } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || String(r.status));
+  return j;
+}
+
+const n = v => Number(v || 0).toLocaleString('zh-TW');
+const md = iso => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const tile = (label, value) => `<div class="stat" style="padding:8px 10px;gap:2px"><span class="small muted">${label}</span><b style="font-size:20px">${value}</b></div>`;
+
+// 一列用量：名稱、次數／免費次數、進度條；80% 以上變橘色，超過變紅色
+function usageRow(r) {
+  const pct = r.free ? r.count / r.free * 100 : 0;
+  const color = pct >= 100 ? 'var(--bad)' : pct >= 80 ? 'var(--warn)' : 'var(--accent)';
+  return `<div style="display:grid;gap:4px">
+    <div class="row" style="justify-content:space-between"><span>${esc(r.label)}</span>
+      <span class="small"${pct >= 80 ? ` style="color:${color};font-weight:600"` : ''}>${n(r.count)}${r.free ? ` / ${n(r.free)}` : ''}</span></div>
+    ${r.free ? `<div class="bar"><i style="width:${Math.min(100, pct).toFixed(1)}%;background:${color}"></i></div>` : ''}
+  </div>`;
+}
+
+const ERR_TEXT = {
+  'MAPS_PROJECT not set': 'Vercel 還沒設定 MAPS_PROJECT。',
+  'GEO_SA not set': 'Vercel 還沒設定 GEO_SA，或這個網址不是正式網址。',
+  'not admin': '這個帳號不在管理者名單。',
+};
+const errText = e => ERR_TEXT[e] || (/ 403$/.test(e) ? '服務帳戶沒有權限，請照設定步驟檢查角色。' : `查不到（${esc(e)}）`);
+
+function usageBlock(title, data) {
+  if (data?.error) return `<h3 style="margin:8px 0 0">${title}</h3><p class="small err-text" style="margin:0">${errText(data.error)}</p>`;
+  return `<h3 style="margin:8px 0 0">${title}</h3>${(data?.rows || []).map(usageRow).join('')}`;
+}
+
+// st：null＝讀取中；{ error }＝失敗；其他＝api 回傳的資料
+export function adminSheet(st) {
+  let body;
+  if (!st) body = '<p class="muted">讀取中…</p>';
+  else if (st.error) body = `<p class="err-text">${errText(st.error)}</p>`;
+  else {
+    const u = st.users || {};
+    body = `<p class="small muted" style="margin:0">${md(st.at)} 更新</p>
+      <h3 style="margin:8px 0 0">使用人數</h3>
+      <div class="stats" style="grid-template-columns:repeat(3,1fr);gap:8px">${tile('總帳號', n(u.total))}${tile('30 天新註冊', n(u.new30))}${tile('旅程', n(st.trips?.total))}${tile('今天有用', n(u.active1))}${tile('近 7 天有用', n(u.active7))}${tile('近 30 天有用', n(u.active30))}</div>
+      ${u.truncated ? '<p class="small muted" style="margin:0">帳號超過 5 萬個，只算前 5 萬個。</p>' : ''}
+      ${usageBlock(`Google 地圖（${st.maps?.since ? md(st.maps.since).split(' ')[0] : '本月'} 起）`, st.maps)}
+      ${usageBlock('Firebase（今天）', st.firestore)}
+      <p class="small muted" style="margin:0">「有用」是指登入或開著網站。用量以美國太平洋時間換日、換月（台灣下午 3、4 點），大約延遲幾分鐘。免費次數依最低級估算，實際以 Google Cloud 帳單為準。</p>`;
+  }
+  openSheet(`${head('後台')}${body}
+    <button type="button" class="btn" data-act="admin" ${!st ? 'disabled' : ''}>重新整理</button>`);
 }

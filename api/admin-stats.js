@@ -124,7 +124,8 @@ const MAPS_ITEMS = [
   { key: 'map', label: '地圖載入', free: 10000, match: (svc, m) => svc === 'maps-backend.googleapis.com' },
   { key: 'details', label: '地點詳細資料', free: 1000, match: (svc, m) => /GetPlace$/.test(m) },
   { key: 'photo', label: '地點照片', free: 1000, match: (svc, m) => /GetPhotoMedia$/.test(m) },
-  { key: 'search', label: '文字搜尋地點', free: 5000, match: (svc, m) => /SearchText$/.test(m) },
+  // 文字搜尋有時會拿營業時間（Enterprise 級），監控分不出級別，用最低的 1,000 次來比
+  { key: 'search', label: '文字搜尋地點', free: 1000, match: (svc, m) => /SearchText$/.test(m) },
   { key: 'autocomplete', label: '輸入時跳出候選地點', free: 10000, match: (svc, m) => /AutocompletePlaces$/.test(m) },
 ];
 
