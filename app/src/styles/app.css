@@ -1320,7 +1320,6 @@ html:has(.mplan),body:has(.mplan){overscroll-behavior:none}
 .shpill[aria-pressed="true"]{background:var(--warm);border-color:var(--warm);color:#fff}.shpill[aria-pressed="true"] small{color:#fff}
 .shbody{padding:8px 16px 16px;display:grid;gap:12px;flex:1;align-content:start}
 .shday h2{font-size:24px;margin-top:2px}
-.shmap{height:200px;border-radius:var(--r);overflow:hidden;border:1px solid var(--line);background:var(--surface2)}
 .shstay,.sharea{display:flex;align-items:center;gap:6px;margin:0;padding:0 4px}
 .shcard{position:relative;background:var(--surface);border-radius:var(--r);padding:14px 16px 12px;box-shadow:var(--sh-card);display:grid;gap:4px;padding-right:96px}
 .shcard.stay{padding-right:16px}
