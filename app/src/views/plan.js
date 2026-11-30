@@ -10,6 +10,7 @@ import { tripDays } from '../lib/trips.js';
 import { ITEM_LABEL, MEALS, MEAL_LABEL, mealOf, mealKind, storeName, BOOK_LABEL, planDays, itemsOfDay, dayAreas, onMap, placeHref, navHref, isMapLink, inKorea, naverHref, naverRoute, mapName, groupByArea, sameName, stayText, rankDays, bestSpot, backupsOf } from '../lib/itinerary.js';
 import { nearDay, kmText, distanceKm, farOff } from '../lib/places.js';
 import { mapsKey } from '../firebase.js';
+import { matchPlaces } from '../lib/world.js';
 
 // 行程類型的線條圖示
 const ITEM_ICON = { attraction: ICON.pin, restaurant: ICON.food, cafe: ICON.cafe, shopping: ICON.shop, transport: ICON.train, stay: ICON.bed, other: ICON.note };
@@ -590,8 +591,24 @@ function infoCard(S, trip, d, mini = false) {
 // 給司機看：只用網站上已經有的資料（名稱、自己輸入的地址、座標）；當地語言只用綁定的 Google 地點代碼查，不用座標找附近的店
 // k：'day' 行程、'wish' 收藏、'place' 資訊卡上的 Google 地點（名稱、地址是 Google 回傳的，只在畫面上顯示，要標資料來源）
 // 顯示當地語言：依地點位置或旅程國家決定查哪種語言；查到的名稱、地址只在這次畫面顯示，不存
-const LOCAL = [[/韓國|南韓|大韓民國|濟州/, 'ko', '韓文'], [/日本/, 'ja', '日文'], [/泰國/, 'th', '泰文'], [/越南/, 'vi', '越南文']];
-export const localLang = (p, c) => (inKorea(p, c) && hasXY(p) ? LOCAL[0] : LOCAL.find(([re]) => re.test(c || ''))) || null;
+// 台灣、香港、澳門、中國用中文就好；對照表沒列的國家一律用英文（司機大多看得懂）
+const ZH = ['158', '344', '446', '156'];
+const KO = ['ko', '韓文'], EN = ['en', '英文'];
+const LANG = {
+  '410': KO, '392': ['ja', '日文'], '764': ['th', '泰文'], '704': ['vi', '越南文'], '360': ['id', '印尼文'], '116': ['km', '柬埔寨文'], '418': ['lo', '寮文'], '104': ['my', '緬甸文'],
+  '250': ['fr', '法文'], '492': ['fr', '法文'], '276': ['de', '德文'], '040': ['de', '德文'], '380': ['it', '義大利文'], '724': ['es', '西班牙文'],
+  '620': ['pt', '葡萄牙文'], '528': ['nl', '荷蘭文'], '300': ['el', '希臘文'], '203': ['cs', '捷克文'], '348': ['hu', '匈牙利文'], '616': ['pl', '波蘭文'], '191': ['hr', '克羅埃西亞文'],
+  '792': ['tr', '土耳其文'], '643': ['ru', '俄文'], '208': ['da', '丹麥文'], '752': ['sv', '瑞典文'], '578': ['no', '挪威文'], '246': ['fi', '芬蘭文'], '352': ['is', '冰島文'],
+  '484': ['es', '西班牙文'], '032': ['es', '西班牙文'], '152': ['es', '西班牙文'], '604': ['es', '西班牙文'], '076': ['pt', '葡萄牙文'], '818': ['ar', '阿拉伯文'], '784': ['ar', '阿拉伯文'], '504': ['ar', '阿拉伯文'],
+};
+const OLD = [[/韓國|南韓|大韓民國|濟州/, ...KO], [/日本/, 'ja', '日文'], [/泰國/, 'th', '泰文'], [/越南/, 'vi', '越南文']];
+export const localLang = (p, c) => {
+  if (inKorea(p, c) && hasXY(p)) return ['', ...KO];
+  const id = matchPlaces(c).ids.find(x => !ZH.includes(x));
+  if (id) return ['', ...(LANG[id] || EN)];
+  // 國家欄是自己打的（例如「日本四國」）對不到國碼時，照舊用關鍵字找
+  return OLD.find(([re]) => re.test(c || '')) || null;
+};
 export function driverData(S, trip, k, id) {
   const more = (p, key, pid = '') => { const l = localLang(p, trip.country); return { key, pid, q: storeName(p.title), lang: l?.[1] || '', langName: l?.[2] || '' }; };
   if (k === 'day') {
