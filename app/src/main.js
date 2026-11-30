@@ -40,7 +40,8 @@ import { buildTripText } from './lib/tripText.js';
 import { accountSheet, installSheet, privacySheet, delAccountSheet, newTripSheet, readTripForm } from './views/sheets.js';
 import { downloadTrip, listOffline, removeOffline, saveAccount, readAccount, clearOffline } from './data/offline.js';
 import { shrinkImage, loadCover, saveCover } from './data/cover.js';
-import { buildShare, publishShare, closeShare } from './data/share.js';
+import { buildShare, publishShare, closeShare, loadShare } from './data/share.js';
+import { renderShare, drawShareMap } from './views/share.js';
 
 const WIDE = window.matchMedia('(min-width: 1000px)');
 const STANDALONE = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -137,6 +138,8 @@ function render() {
   let html;
   if (!S.ready) html = '<div class="boot"><div class="brand">沈迷旅行</div><div class="spin" aria-hidden="true"></div><p>載入中…</p></div>';
   else if (S.view === 'join') { maybeLoadJoin(); html = renderJoin(S); }
+  // 唯讀分享頁不用登入
+  else if (S.view === 'share') { maybeLoadShare(); html = renderShare(S); }
   else if (!S.user) html = renderLogin(S);
   else html = S.view === 'trip' ? renderTrip(S) : renderHome(S);
   if (S.view === 'trip' && S.tab === 'more' && !S.localOnly) loadNames();
@@ -161,6 +164,7 @@ function render() {
   fetchLegs();
   fetchHours();
   fillAreas();
+  if ($('#shmap')) drawShareMap(S).catch(console.error);
   if ($('#mapslot')) import('./ui/map.js').then(async m => { const t = curTrip(); if (!t) return; await m.syncMap(mapData(S, t), el => actions[el.dataset.act]?.(el), placeAct, openCard); exactCoords(m); }).catch(err => { console.error(err); toast('Google 地圖載入失敗，請稍後再試'); });
 }
 
@@ -390,9 +394,11 @@ function readRoute() {
   // 舊版邀請連結 join.html?id=…&key=…（離線快取直接給首頁時也要認得）
   const q = new URLSearchParams(location.search);
   if (/\/join\.html$/.test(location.pathname) && q.get('id')) history.replaceState(null, '', `/#/join/${q.get('id')}/${q.get('key') || ''}`);
-  const m = location.hash.match(/^#\/trip\/([\w-]+)$/), j = location.hash.match(/^#\/join\/([\w-]+)\/([\w-]*)$/);
+  const m = location.hash.match(/^#\/trip\/([\w-]+)$/), j = location.hash.match(/^#\/join\/([\w-]+)\/([\w-]*)$/), sh = location.hash.match(/^#\/s\/([\w-]+)$/);
   const was = S.view;
-  S.view = m ? 'trip' : j ? 'join' : 'home';
+  S.view = m ? 'trip' : j ? 'join' : sh ? 'share' : 'home';
+  // 唯讀分享 #/s/<代碼>：換了代碼才重讀，從第 1 天開始看
+  if (sh && S.share?.id !== sh[1]) Object.assign(S, { share: { id: sh[1], state: 'load' }, sday: 1, stab: 'plan' });
   S.tripId = m ? m[1] : null;
   // 從別的頁面回到加入頁時重新讀一次，避免停在上次的步驟
   if (j && (was !== 'join' || S.join?.tripId !== j[1] || S.join?.key !== j[2])) S.join = { tripId: j[1], key: j[2], step: 'load', pick: null, newName: '', amount: 0 };
@@ -865,6 +871,15 @@ function loadNames() {
 }
 
 /* ---------- 加入旅程 ---------- */
+// 唯讀分享：讀一次分享內容（不用登入）；讀不到就顯示連結打不開
+async function maybeLoadShare() {
+  const sh = S.share;
+  if (!sh || sh.state !== 'load' || sh.loading) return;
+  sh.loading = true;
+  try { const data = await loadShare(sh.id); sh.data = data; sh.state = data ? 'ok' : 'none'; } catch (err) { console.error(err); sh.state = /permission/i.test(String(err?.code || err?.message)) ? 'none' : 'err'; }
+  if (S.share === sh) render();
+}
+
 async function maybeLoadJoin() {
   const J = S.join;
   if (!J || !S.user || J.step !== 'load' || J.loading) return;
@@ -1909,6 +1924,9 @@ const actions = {
     const trip = curTrip(), url = inviteUrl(trip);
     try { await navigator.clipboard.writeText(url); toast('已複製邀請連結'); } catch { $('#invite')?.select(); toast('請長按連結自行複製'); }
   },
+  // 唯讀分享頁：切換天數、切換行程／交通住宿
+  sday(el) { S.sday = +el.dataset.v || 1; render(); window.scrollTo(0, 0); },
+  stab(el) { S.stab = el.dataset.v === 'move' ? 'move' : 'plan'; render(); window.scrollTo(0, 0); },
   // 唯讀分享：每次按都把內容更新成最新的（備註照「顯示備註」勾選），再複製連結
   async shareTrip(el) {
     const trip = curTrip();
