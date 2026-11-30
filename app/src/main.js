@@ -41,7 +41,7 @@ import { accountSheet, installSheet, privacySheet, delAccountSheet, newTripSheet
 import { downloadTrip, listOffline, removeOffline, saveAccount, readAccount, clearOffline } from './data/offline.js';
 import { shrinkImage, loadCover, saveCover } from './data/cover.js';
 import { buildShare, publishShare, closeShare, loadShare } from './data/share.js';
-import { renderShare, drawShareMap } from './views/share.js';
+import { renderShare } from './views/share.js';
 
 const WIDE = window.matchMedia('(min-width: 1000px)');
 const STANDALONE = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -164,7 +164,6 @@ function render() {
   fetchLegs();
   fetchHours();
   fillAreas();
-  if ($('#shmap')) drawShareMap(S).catch(console.error);
   if ($('#mapslot')) import('./ui/map.js').then(async m => { const t = curTrip(); if (!t) return; await m.syncMap(mapData(S, t), el => actions[el.dataset.act]?.(el), placeAct, openCard); exactCoords(m); }).catch(err => { console.error(err); toast('Google 地圖載入失敗，請稍後再試'); });
 }
 
