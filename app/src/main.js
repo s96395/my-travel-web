@@ -1168,15 +1168,15 @@ const actions = {
   // 資訊卡：關閉；Google 地點的「加入行程」先問哪一天，「加入收藏」直接加
   cardClose() { closeCard(); },
   // 給司機看：蓋在資訊卡上的視窗，關掉後資訊卡、日期、清單捲動位置都不變
-  // 韓國的地點有綁定 Google 地點就一打開自動查韓文（只顯示不保存）；其他語言照舊按了才查
+  // 有當地語言（韓、日、泰、越）的地點有綁定 Google 地點，就一打開自動查當地語言（只顯示不保存）
   driver(el) {
     const t = curTrip(), d = t && driverData(S, t, el.dataset.k, el.dataset.id);
     if (!d) return;
     S.drv = d;
     showDriver(d);
-    if (d.lang === 'ko' && d.pid && !S.offline && mapsKey) actions.drvLocal();
+    if (d.lang && d.pid && !S.offline && mapsKey) actions.drvLocal();
   },
-  // 給司機看「顯示韓文」等：按了才查 Google，查到的名稱、地址只放在 S.drv（不存）
+  // 給司機看查當地語言：打開時自動查，查不到時可按「顯示韓文」等重試，查到的名稱、地址只放在 S.drv（不存）
   async drvLocal() {
     const d = S.drv;
     if (!d?.lang || d.busy || d.local) return;
