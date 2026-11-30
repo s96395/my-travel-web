@@ -1325,6 +1325,11 @@ html:has(.mplan),body:has(.mplan){overscroll-behavior:none}
 .shcard.stay{padding-right:16px}
 .shcard h3{font-size:18px;line-height:1.35}
 .shmeta{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px}
+.shroute{list-style:none;margin:0;padding:12px 14px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);display:flex;flex-wrap:wrap;align-items:center;row-gap:8px;font-size:13px;font-weight:600}
+.shroute li{display:flex;align-items:center;gap:6px}
+.shroute li+li::before{content:"";width:18px;margin:0 6px;border-top:2px dashed var(--warm)}
+.shroute li.end{color:var(--muted)}
+.shroute li.end svg{width:16px;height:16px}
 .shno{width:22px;height:22px;border-radius:50%;background:var(--warm);color:#fff;font-size:12px;display:grid;place-items:center}
 .shnote{margin:0;color:var(--muted);font-size:14px;white-space:pre-line;overflow-wrap:anywhere}
 .shico{position:absolute;right:14px;top:14px;width:68px;height:68px;border-radius:14px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center}

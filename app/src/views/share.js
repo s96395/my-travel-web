@@ -51,6 +51,15 @@ function card(it, data) {
 }
 const stopNav = (it, t) => navHref({ title: it.title, area: it.area, address: it.mapUrl || '', placeId: it.placeId || '' }, t.city, t.country);
 
+// 今日路線示意：照順序把站用號碼和虛線連起來，最後接當晚住宿；只看順序，不是實際位置（不用 Google，不花額度）
+function route(its, stay) {
+  const stops = its.filter(it => it.n);
+  if (stops.length < 2) return '';
+  const li = stops.map(it => `<li><span class="shno">${it.n}</span>${esc(it.title)}</li>`);
+  if (stay) li.push(`<li class="end">${ICON.bed}${esc(stay.name)}</li>`);
+  return `<ol class="shroute" aria-label="今日路線">${li.join('')}</ol>`;
+}
+
 function planView(S, data) {
   const t = data.trip || {}, days = daysOf(data), d = days.includes(S.sday) ? S.sday : 1;
   const date = dateOf(t, d), its = dayStops(data, d);
@@ -60,7 +69,7 @@ function planView(S, data) {
   return `<div class="shpills" role="group" aria-label="選擇天數">${pills}</div>
   <div class="shbody">
     <div class="shday"><span class="small muted">第 ${d} 天${date ? `・${esc(monthDay(date))}` : ''}</span><h2>${esc(areas.join('、') || `第 ${d} 天`)}</h2></div>
-    ${stay ? `<p class="shstay small muted">${ICON.bed}住 <b>${esc(stay.name)}</b></p>` : ''}
+    ${route(its, stay) || (stay ? `<p class="shstay small muted">${ICON.bed}住 <b>${esc(stay.name)}</b></p>` : '')}
     ${its.length ? its.map(it => card(it, data)).join('') : '<p class="muted" style="text-align:center">這天還沒有安排行程</p>'}
   </div>`;
 }
