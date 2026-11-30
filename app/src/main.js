@@ -28,7 +28,7 @@ import { saveExpense, updateTrip, setRepaid } from './data/expenses.js';
 import { TWD, getRate } from './lib/fx.js';
 import { equalSplit, amountOf } from './lib/expenses.js';
 import { diveFormSheet, readDiveForm, totalTanks, tanksByPerson } from './views/dive.js';
-import { renderMore, personSheet, confirmSheet, delTripSheet, inviteUrl, companionsOf, quickSheet, copyTripSheet, copyEndText, tripTextSheet } from './views/more.js';
+import { renderMore, personSheet, confirmSheet, delTripSheet, inviteUrl, shareUrl, companionsOf, quickSheet, copyTripSheet, copyEndText, tripTextSheet } from './views/more.js';
 import { readCopySource, copyTrip } from './data/copy.js';
 import { renderJoin } from './views/join.js';
 import { addParticipant, patchParticipants, removeMember, kickMember, updateTripInfo, userName, readJoinTrip, joinAsMember, sharesNow, bindParticipant, deleteTripAll, deleteAccountData, addCompanion, bindCompanion } from './data/people.js';
@@ -40,6 +40,7 @@ import { buildTripText } from './lib/tripText.js';
 import { accountSheet, installSheet, privacySheet, delAccountSheet, newTripSheet, readTripForm } from './views/sheets.js';
 import { downloadTrip, listOffline, removeOffline, saveAccount, readAccount, clearOffline } from './data/offline.js';
 import { shrinkImage, loadCover, saveCover } from './data/cover.js';
+import { buildShare, publishShare, closeShare } from './data/share.js';
 
 const WIDE = window.matchMedia('(min-width: 1000px)');
 const STANDALONE = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -1908,6 +1909,25 @@ const actions = {
     const trip = curTrip(), url = inviteUrl(trip);
     try { await navigator.clipboard.writeText(url); toast('已複製邀請連結'); } catch { $('#invite')?.select(); toast('請長按連結自行複製'); }
   },
+  // 唯讀分享：每次按都把內容更新成最新的（備註照「顯示備註」勾選），再複製連結
+  async shareTrip(el) {
+    const trip = curTrip();
+    if (!trip || S.offline) return;
+    el.disabled = true;
+    try {
+      const cover = S.covers[trip.id] || await loadCover(trip.id).catch(() => null);
+      const data = buildShare({ trip: trip.raw, items: S.items, flights: allFlights(S, trip), stays: allStays(S, trip), cover, showNotes: trip.raw.shareNotes !== false });
+      const id = await publishShare(trip.id, S.user.uid, data, trip.raw.shareId || '');
+      try { await navigator.clipboard.writeText(shareUrl(id)); toast('已更新分享內容，連結已複製'); } catch { toast('已更新分享內容，請長按連結自行複製'); }
+    } catch (err) { console.error(err); toast('分享失敗，請稍後再試'); }
+    el.disabled = false;
+  },
+  closeShare() { confirmSheet('關閉分享？', '關閉後，之前給出去的連結就打不開了。之後再分享會換一個新連結。', 'yesCloseShare', '關閉分享'); },
+  async yesCloseShare() {
+    const trip = curTrip();
+    if (!trip?.raw.shareId) { closeSheet(); return; }
+    try { await closeShare(trip.id, trip.raw.shareId); closeSheet(); toast('已關閉分享'); } catch (err) { console.error(err); toast('關閉失敗，請稍後再試'); }
+  },
   // 封面照：選照片後先壓小，再調整位置，按儲存才寫入
   coverMenu() { const t = curTrip(); if (t && !S.offline) coverSheet(t, S.covers[t.id]); },
   async pickStyle(el) {
@@ -2152,6 +2172,8 @@ document.addEventListener('change', ev => {
   const t = ev.target, key = t.dataset?.dt || t.id;
   if (t.dataset?.todo) toggleTodo(t);
   if (t.dataset?.pack) togglePack(t);
+  // 唯讀分享的「顯示備註」：記在旅程主檔，下次按分享時照這個設定
+  if (t.id === 'share-notes') updateTrip(S.tripId, { shareNotes: t.checked }).catch(err => { console.error(err); t.checked = !t.checked; toast('沒有更新成功，請稍後再試'); });
   if (t.id === 'imp-file' && t.files?.length) {
     const files = [...t.files];
     Promise.all(files.map(f => f.text())).then(texts => {
