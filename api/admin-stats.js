@@ -1,14 +1,17 @@
-// 後台數字：使用人數、旅程數（只有管理者能看）
+// 後台數字：使用人數、旅程數、Google 地圖與 Firebase 用量（只有管理者能看）
 // GET /api/admin-stats，帶 Authorization: Bearer <Firebase 登入權杖>
 // 1. 用 Google 公開憑證檢查登入權杖，取出使用者 uid
 // 2. 查 Firestore roles/{uid}.role 是不是 admin（跟 app/firestore.rules 的 isAdmin 同一份名單）
 // 3. 用服務帳戶查 Firebase 登入系統的帳號清單，算總人數和最近有開網站的人數
-// 環境變數：GEO_SA 服務帳戶 JSON（跟座標清理共用）。這支要多兩個只能看的權限：
-//   Firebase Authentication 檢視者（roles/firebaseauth.viewer）、Cloud Datastore 檢視者以上（讀 roles 和算旅程數）
+// 4. 用 Cloud Monitoring 查本月地圖 API 次數、今天 Firestore 讀寫次數（Google 的額度都以美國太平洋時間換日、換月）
+// 環境變數：
+//   GEO_SA        服務帳戶 JSON（跟座標清理共用）。要有 Firebase Authentication 檢視者、Cloud Datastore 使用者、監控檢視者
+//   MAPS_PROJECT  地圖金鑰所在的 Google Cloud 專案 ID（My First Project）；服務帳戶在那個專案也要有監控檢視者。沒設就不查地圖
 // 只回傳人數，不回傳任何人的名字或 Email
 const crypto = require('node:crypto');
 
 const DAY = 86400000;
+const PT = 'America/Los_Angeles';
 const CERTS = 'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
 async function accessToken(sa) {
@@ -50,6 +53,7 @@ function countUsers(users, now = Date.now()) {
   const within = days => users.filter(u => now - lastSeen(u) < days * DAY).length;
   return {
     total: users.length,
+    truncated: Boolean(users.truncated), // 超過 5 萬個帳號只算前 5 萬個
     active1: within(1),
     active7: within(7),
     active30: within(30),
@@ -69,8 +73,95 @@ async function listUsers(projectId, token) {
     all.push(...(j.users || []).map(u => ({ createdAt: u.createdAt, lastLoginAt: u.lastLoginAt, lastRefreshAt: u.lastRefreshAt })));
     page = j.nextPageToken || '';
   } while (page && all.length < 50000);
+  all.truncated = Boolean(page);
   return all;
 }
+
+// 太平洋時間某天 0 點的 UTC 毫秒（夏令 7 小時、冬令 8 小時）
+function ptMidnight(y, m, d) {
+  for (const h of [7, 8]) {
+    const t = Date.UTC(y, m - 1, d, h);
+    if (Number(new Intl.DateTimeFormat('en-US', { timeZone: PT, hour: 'numeric', hourCycle: 'h23' }).format(t)) === 0) return t;
+  }
+  return Date.UTC(y, m - 1, d, 8);
+}
+// 太平洋時間今天 0 點、本月 1 日 0 點
+function ptStarts(now = Date.now()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: PT, year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(now).map(x => [x.type, Number(x.value)]));
+  return { day: ptMidnight(p.year, p.month, p.day), month: ptMidnight(p.year, p.month, 1) };
+}
+
+// 查一段時間內某個指標的總數，依 groupBy 欄位分開加總，回傳 { 欄位值: 次數 }
+async function sumMetric(project, token, filter, from, to, groupBy) {
+  const sec = Math.max(60, Math.ceil((to - from) / 1000));
+  const q = new URLSearchParams({
+    filter,
+    'interval.startTime': new Date(from).toISOString(),
+    'interval.endTime': new Date(to).toISOString(),
+    'aggregation.alignmentPeriod': `${sec}s`,
+    'aggregation.perSeriesAligner': 'ALIGN_SUM',
+    'aggregation.crossSeriesReducer': 'REDUCE_SUM',
+  });
+  if (groupBy) q.append('aggregation.groupByFields', groupBy);
+  const out = {};
+  let page = '';
+  do {
+    if (page) q.set('pageToken', page);
+    const r = await fetch(`https://monitoring.googleapis.com/v3/projects/${project}/timeSeries?${q}`, { headers: { authorization: `Bearer ${token}` } });
+    if (!r.ok) throw new Error(`monitoring ${r.status}`);
+    const j = await r.json();
+    for (const ts of j.timeSeries || []) {
+      const key = groupBy ? groupBy.split('.').reduce((o, k) => o?.[k], ts) || '' : 'all';
+      out[key] = (out[key] || 0) + (ts.points || []).reduce((n, pt) => n + (Number(pt.value?.int64Value) || 0), 0);
+    }
+    page = j.nextPageToken || '';
+  } while (page);
+  return out;
+}
+
+// 地圖 API 名稱對照、每月免費次數（2025 年 3 月起 Google 每個項目各自有免費次數；地點詳細資料有拿評分、營業時間，算 Enterprise 級）
+const MAPS_ITEMS = [
+  { key: 'map', label: '地圖載入', free: 10000, match: (svc, m) => svc === 'maps-backend.googleapis.com' },
+  { key: 'details', label: '地點詳細資料', free: 1000, match: (svc, m) => /GetPlace$/.test(m) },
+  { key: 'photo', label: '地點照片', free: 1000, match: (svc, m) => /GetPhotoMedia$/.test(m) },
+  { key: 'search', label: '文字搜尋地點', free: 5000, match: (svc, m) => /SearchText$/.test(m) },
+  { key: 'autocomplete', label: '輸入時跳出候選地點', free: 10000, match: (svc, m) => /AutocompletePlaces$/.test(m) },
+];
+
+// 把 { '服務|方法': 次數 } 整理成後台要顯示的清單，對不到的放「其他」
+function mapsUsage(raw) {
+  const rows = MAPS_ITEMS.map(x => ({ key: x.key, label: x.label, free: x.free, count: 0 }));
+  const other = { key: 'other', label: '其他', free: 0, count: 0 };
+  for (const [k, n] of Object.entries(raw)) {
+    const [svc, m = ''] = k.split('|');
+    const i = MAPS_ITEMS.findIndex(x => x.match(svc, m));
+    (i >= 0 ? rows[i] : other).count += n;
+  }
+  return other.count ? [...rows, other] : rows;
+}
+
+async function mapsMonth(project, token, from, to) {
+  const raw = {};
+  for (const svc of ['maps-backend.googleapis.com', 'places.googleapis.com']) {
+    const byMethod = await sumMetric(project, token, `metric.type="serviceruntime.googleapis.com/api/request_count" AND resource.type="consumed_api" AND resource.labels.service="${svc}"`, from, to, 'resource.labels.method');
+    for (const [m, n] of Object.entries(byMethod)) raw[`${svc}|${m}`] = n;
+  }
+  return mapsUsage(raw);
+}
+
+// Firestore 今天讀、寫、刪的次數，跟每天免費量比
+async function firestoreToday(project, token, from, to) {
+  const get = async t => (await sumMetric(project, token, `metric.type="firestore.googleapis.com/document/${t}_count"`, from, to)).all || 0;
+  const [read, write, del] = await Promise.all([get('read'), get('write'), get('delete')]);
+  return [
+    { key: 'read', label: '讀取', free: 50000, count: read },
+    { key: 'write', label: '寫入', free: 20000, count: write },
+    { key: 'delete', label: '刪除', free: 20000, count: del },
+  ];
+}
+
+// 用量查不到（沒給權限、API 沒開）不影響人數，只在那一塊回傳錯誤
+const settle = p => p.then(rows => ({ rows }), err => ({ error: err.message }));
 
 async function isAdmin(base, token, uid) {
   const r = await fetch(`${base}/documents/roles/${encodeURIComponent(uid)}`, { headers: { authorization: `Bearer ${token}` } });
@@ -102,8 +193,22 @@ module.exports = async function handler(req, res) {
     const token = await accessToken(sa);
     const base = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/(default)`;
     if (!(await isAdmin(base, token, uid))) return res.status(403).json({ error: 'not admin' });
-    const [users, trips] = await Promise.all([listUsers(sa.project_id, token), countTrips(base, token)]);
-    return res.status(200).json({ at: new Date().toISOString(), users: countUsers(users), trips: { total: trips } });
+    const now = Date.now();
+    const { day, month } = ptStarts(now);
+    const mapsProject = process.env.MAPS_PROJECT || '';
+    const [users, trips, maps, firestore] = await Promise.all([
+      listUsers(sa.project_id, token),
+      countTrips(base, token),
+      mapsProject ? settle(mapsMonth(mapsProject, token, month, now)) : { error: 'MAPS_PROJECT not set' },
+      settle(firestoreToday(sa.project_id, token, day, now)),
+    ]);
+    return res.status(200).json({
+      at: new Date(now).toISOString(),
+      users: countUsers(users),
+      trips: { total: trips },
+      maps: { since: new Date(month).toISOString(), ...maps },
+      firestore: { since: new Date(day).toISOString(), ...firestore },
+    });
   } catch (err) {
     console.error('admin-stats failed', err.message);
     return res.status(500).json({ error: 'stats failed' });
@@ -111,3 +216,5 @@ module.exports = async function handler(req, res) {
 };
 module.exports.checkIdToken = checkIdToken;
 module.exports.countUsers = countUsers;
+module.exports.ptStarts = ptStarts;
+module.exports.mapsUsage = mapsUsage;
