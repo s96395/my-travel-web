@@ -4,6 +4,7 @@ import { auth, db } from '../firebase.js';
 import { esc, openSheet, $ } from '../ui/dom.js';
 import { TRIP_TYPES, TRIP_STATUSES, TYPE_ICON } from '../lib/trips.js';
 import { countryNames, matchPlaces } from '../lib/world.js';
+import { UPDATES } from '../data/updates.js';
 
 const head = title => `<div class="head"><h2>${title}</h2><button type="button" class="iconbtn" data-act="close" aria-label="關閉">×</button></div>`;
 
@@ -14,12 +15,22 @@ export function accountSheet(S) {
     <div class="field"><span class="label">外觀</span><div class="row" style="flex-wrap:wrap;gap:6px">${[['', '跟著系統'], ['light', '淺色'], ['dark', '深色']].map(([v, t]) => `<button type="button" class="chip" data-act="theme" data-v="${v}" aria-pressed="${(S.theme || '') === v}">${t}</button>`).join('')}</div></div>
     <button type="button" class="btn" data-act="install">📲 加到手機主畫面</button>
     <button type="button" class="btn" data-act="tourHome">💡 重看操作導覽</button>
+    <button type="button" class="btn" data-act="updates">🆕 更新紀錄</button>
     ${S.isAdmin ? `<button type="button" class="btn" data-act="admin" ${S.offline ? 'disabled' : ''}>📊 後台</button>` : ''}
     ${S.env !== 'production' ? `<button type="button" class="btn" data-act="sample" ${S.offline ? 'disabled' : ''}>載入範例旅程</button>
       <p class="small muted" style="margin:0">範例旅程只會出現在測試環境，方便檢查畫面。</p>` : ''}
     <button type="button" class="btn" data-act="privacy">隱私權說明</button>
     <button type="button" class="btn danger" data-act="signOut">登出</button>
     <button type="button" class="linkbtn" style="justify-self:center" data-act="delAccount" ${S.offline ? 'disabled' : ''}>刪除帳號</button>`);
+}
+
+// 更新說明：latest 只列最新一次（打開網站自動跳出），否則列出全部（帳號選單的更新紀錄）
+const updList = items => `<ul class="steps" style="list-style:none;padding-left:0">${items.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`;
+export function updatesSheet(latest = false) {
+  const list = latest ? UPDATES.slice(0, 1) : UPDATES;
+  openSheet(`${head(latest ? '這次更新了什麼' : '更新紀錄')}
+    ${list.map(u => `<p class="label">${esc(u.date)}</p>${updList(u.items)}`).join('')}
+    ${latest ? '<p class="small muted" style="margin:0">之後可以在帳號選單的「更新紀錄」再看一次。</p><button type="button" class="btn primary" data-act="close">知道了</button>' : ''}`);
 }
 
 export function delAccountSheet() {
