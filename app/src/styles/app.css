@@ -590,13 +590,14 @@ textarea.input{resize:vertical;font-family:inherit}
 :root[data-style="i"] .bp-stub .count b{font-size:40px;font-weight:900;line-height:1;color:#ffb08f;letter-spacing:-.03em}
 :root[data-style="i"] .hero.bpi .barcode{background:repeating-linear-gradient(90deg,#fff 0 2px,transparent 2px 4px,#fff 4px 5px,transparent 5px 8px,#fff 8px 11px,transparent 11px 13px);opacity:.85}
 :root[data-style="i"] .tripcard{position:relative;padding-right:82px;background:var(--surface);border-radius:var(--r)}
-:root[data-style="i"] .tripcard .cover{aspect-ratio:4/3;border-radius:var(--r) 0 0 var(--r)}
+/* 封面照完整露出，名稱、地點、日期放在照片下方；右邊票根不變 */
+:root[data-style="i"] .tripcard .cover{aspect-ratio:16/10;border-radius:var(--r) 0 0 0}
 :root[data-style="i"] .tripcard .tc-body{position:static;padding:0;background:none;border:0}
-:root[data-style="i"] .tripcard .tc-body .grow{position:absolute;left:0;right:82px;top:0;bottom:0;align-content:end;padding:40px 14px 12px;color:#fff;border-radius:var(--r) 0 0 var(--r);background:linear-gradient(rgba(15,23,42,0) 18%,rgba(15,23,42,.7) 52%,rgba(15,23,42,.9))}
-:root[data-style="i"] .tripcard h3{font-size:20px;font-weight:900;word-break:keep-all;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-:root[data-style="i"] .tripcard .place{color:#fff;opacity:.9}
-:root[data-style="i"] .tripcard .muted{color:rgba(255,255,255,.82)}
-:root[data-style="i"] .tripcard .tag,:root[data-style="i"] .tripcard .tanktag{background:rgba(255,255,255,.2);color:#fff;backdrop-filter:blur(4px)}
+:root[data-style="i"] .tripcard .tc-body .grow{align-content:start;padding:10px 14px 12px;color:var(--fg)}
+:root[data-style="i"] .tripcard h3{font-size:18px;font-weight:900;word-break:keep-all;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+:root[data-style="i"] .tripcard .place{color:var(--warm);opacity:1}
+:root[data-style="i"] .tripcard .muted{color:var(--muted)}
+:root[data-style="i"] .tripcard .tag,:root[data-style="i"] .tripcard .tanktag{background:var(--surface2);color:var(--fg);backdrop-filter:none}
 :root[data-style="i"] .tripcard .stub{position:absolute;top:0;right:0;bottom:0;width:82px;margin:0;padding:0;min-width:0;border-left:2px dashed var(--line);display:grid;align-content:center;justify-items:center;gap:4px}
 :root[data-style="i"] .tripcard .stub::before,:root[data-style="i"] .tripcard .stub::after{display:block;left:-10px;width:18px;height:18px}
 :root[data-style="i"] .tripcard .stub::before{top:-9px}
