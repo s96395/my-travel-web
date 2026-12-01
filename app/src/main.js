@@ -37,7 +37,8 @@ import { perPerson } from './lib/expenses.js';
 import { participantsOf } from './lib/trips.js';
 import { buildIcs } from './lib/ics.js';
 import { buildTripText } from './lib/tripText.js';
-import { accountSheet, installSheet, privacySheet, delAccountSheet, newTripSheet, readTripForm, isAdminOf, loadAdminStats, adminSheet } from './views/sheets.js';
+import { UPDATES } from './data/updates.js';
+import { accountSheet, updatesSheet, installSheet, privacySheet, delAccountSheet, newTripSheet, readTripForm, isAdminOf, loadAdminStats, adminSheet } from './views/sheets.js';
 import { downloadTrip, listOffline, removeOffline, saveAccount, readAccount, clearOffline } from './data/offline.js';
 import { shrinkImage, loadCover, saveCover } from './data/cover.js';
 import { buildShare, publishShare, closeShare, loadShare } from './data/share.js';
@@ -161,6 +162,7 @@ function render() {
   syncDayArrows();
   // 地圖只在用到時才載入
   tourCheck();
+  updateCheck();
   fetchLegs();
   fetchHours();
   fillAreas();
@@ -352,6 +354,16 @@ function tourCheck() {
   if (!which || store.get('tour' + which) === '1') return;
   store.set('tour' + which, '1');
   startTour(which);
+}
+// 更新說明：有新的一筆時，舊使用者（已經有旅程）打開網站跳出一次；新使用者直接記成看過，先看操作導覽
+function updateCheck() {
+  const id = UPDATES[0]?.id;
+  if (!id || store.get('seenUpdate') === id) return;
+  if (!S.user || S.localOnly || S.loadingTrips || sheetOpen() || tour?.touring() || tourNext) return;
+  // 只有一趟旅程時，打開旅程可能正要播旅程頁導覽，等回到首頁再跳
+  if (S.view !== 'home' && !(S.view === 'trip' && S.trips.length > 1)) return;
+  store.set('seenUpdate', id);
+  if (S.trips.length) updatesSheet(true);
 }
 // 首頁導覽接旅程頁時打開哪一趟：旅行中 → 最近要出發 → 最近回國，已封存的不選
 function tourTripPick() {
@@ -1043,6 +1055,7 @@ const actions = {
     toast('已登出');
   },
   account: () => accountSheet(S),
+  updates: () => updatesSheet(),
   // 後台：只有管理者看得到按鈕，資料由伺服器再檢查一次
   async admin() {
     adminSheet(null);
