@@ -4,6 +4,7 @@ import { auth, db } from '../firebase.js';
 import { esc, openSheet, $ } from '../ui/dom.js';
 import { TRIP_TYPES, TRIP_STATUSES, TYPE_ICON } from '../lib/trips.js';
 import { countryNames, matchPlaces } from '../lib/world.js';
+import { UPDATES } from '../data/updates.js';
 
 const head = title => `<div class="head"><h2>${title}</h2><button type="button" class="iconbtn" data-act="close" aria-label="關閉">×</button></div>`;
 
@@ -14,12 +15,22 @@ export function accountSheet(S) {
     <div class="field"><span class="label">外觀</span><div class="row" style="flex-wrap:wrap;gap:6px">${[['', '跟著系統'], ['light', '淺色'], ['dark', '深色']].map(([v, t]) => `<button type="button" class="chip" data-act="theme" data-v="${v}" aria-pressed="${(S.theme || '') === v}">${t}</button>`).join('')}</div></div>
     <button type="button" class="btn" data-act="install">📲 加到手機主畫面</button>
     <button type="button" class="btn" data-act="tourHome">💡 重看操作導覽</button>
+    <button type="button" class="btn" data-act="updates">🆕 更新紀錄</button>
     ${S.isAdmin ? `<button type="button" class="btn" data-act="admin" ${S.offline ? 'disabled' : ''}>📊 後台</button>` : ''}
     ${S.env !== 'production' ? `<button type="button" class="btn" data-act="sample" ${S.offline ? 'disabled' : ''}>載入範例旅程</button>
       <p class="small muted" style="margin:0">範例旅程只會出現在測試環境，方便檢查畫面。</p>` : ''}
     <button type="button" class="btn" data-act="privacy">隱私權說明</button>
     <button type="button" class="btn danger" data-act="signOut">登出</button>
     <button type="button" class="linkbtn" style="justify-self:center" data-act="delAccount" ${S.offline ? 'disabled' : ''}>刪除帳號</button>`);
+}
+
+// 更新說明：latest 只列最新一次（打開網站自動跳出），否則列出全部（帳號選單的更新紀錄）
+const updList = items => `<ul class="steps" style="list-style:none;padding-left:0">${items.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`;
+export function updatesSheet(latest = false) {
+  const list = latest ? UPDATES.slice(0, 1) : UPDATES;
+  openSheet(`${head(latest ? '這次更新了什麼' : '更新紀錄')}
+    ${list.map(u => `<p class="label">${esc(u.date)}</p>${updList(u.items)}`).join('')}
+    ${latest ? '<p class="small muted" style="margin:0">之後可以在帳號選單的「更新紀錄」再看一次。</p><button type="button" class="btn primary" data-act="close">知道了</button>' : ''}`);
 }
 
 export function delAccountSheet() {
@@ -137,7 +148,8 @@ export async function loadAdminStats() {
 
 const n = v => Number(v || 0).toLocaleString('zh-TW');
 const md = iso => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-const tile = (label, value) => `<div class="stat" style="padding:8px 10px;gap:2px"><span class="small muted">${label}</span><b style="font-size:20px">${value}</b></div>`;
+// 不用首頁統計的 .stats／.stat：電腦版會把那組卡片排成一列，6 格會擠在一起
+const tile = (label, value) => `<div style="background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);padding:8px 10px;display:grid;gap:2px;min-width:0"><span class="small muted">${label}</span><b style="font-size:20px">${value}</b></div>`;
 
 // 一列用量：名稱、次數／免費次數、進度條；80% 以上變橘色，超過變紅色
 function usageRow(r) {
@@ -171,7 +183,7 @@ export function adminSheet(st) {
     const u = st.users || {};
     body = `<p class="small muted" style="margin:0">${md(st.at)} 更新</p>
       <h3 style="margin:8px 0 0">使用人數</h3>
-      <div class="stats" style="grid-template-columns:repeat(3,1fr);gap:8px">${tile('總帳號', n(u.total))}${tile('30 天新註冊', n(u.new30))}${tile('旅程', n(st.trips?.total))}${tile('今天有用', n(u.active1))}${tile('近 7 天有用', n(u.active7))}${tile('近 30 天有用', n(u.active30))}</div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">${tile('總帳號', n(u.total))}${tile('30 天新註冊', n(u.new30))}${tile('旅程', n(st.trips?.total))}${tile('今天有用', n(u.active1))}${tile('近 7 天有用', n(u.active7))}${tile('近 30 天有用', n(u.active30))}</div>
       ${u.truncated ? '<p class="small muted" style="margin:0">帳號超過 5 萬個，只算前 5 萬個。</p>' : ''}
       ${usageBlock(`Google 地圖（${st.maps?.since ? md(st.maps.since).split(' ')[0] : '本月'} 起）`, st.maps)}
       ${usageBlock('Firebase（今天）', st.firestore)}
