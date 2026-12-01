@@ -137,7 +137,8 @@ export async function loadAdminStats() {
 
 const n = v => Number(v || 0).toLocaleString('zh-TW');
 const md = iso => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-const tile = (label, value) => `<div class="stat" style="padding:8px 10px;gap:2px"><span class="small muted">${label}</span><b style="font-size:20px">${value}</b></div>`;
+// 不用首頁統計的 .stats／.stat：電腦版會把那組卡片排成一列，6 格會擠在一起
+const tile = (label, value) => `<div style="background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);padding:8px 10px;display:grid;gap:2px;min-width:0"><span class="small muted">${label}</span><b style="font-size:20px">${value}</b></div>`;
 
 // 一列用量：名稱、次數／免費次數、進度條；80% 以上變橘色，超過變紅色
 function usageRow(r) {
@@ -171,7 +172,7 @@ export function adminSheet(st) {
     const u = st.users || {};
     body = `<p class="small muted" style="margin:0">${md(st.at)} 更新</p>
       <h3 style="margin:8px 0 0">使用人數</h3>
-      <div class="stats" style="grid-template-columns:repeat(3,1fr);gap:8px">${tile('總帳號', n(u.total))}${tile('30 天新註冊', n(u.new30))}${tile('旅程', n(st.trips?.total))}${tile('今天有用', n(u.active1))}${tile('近 7 天有用', n(u.active7))}${tile('近 30 天有用', n(u.active30))}</div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">${tile('總帳號', n(u.total))}${tile('30 天新註冊', n(u.new30))}${tile('旅程', n(st.trips?.total))}${tile('今天有用', n(u.active1))}${tile('近 7 天有用', n(u.active7))}${tile('近 30 天有用', n(u.active30))}</div>
       ${u.truncated ? '<p class="small muted" style="margin:0">帳號超過 5 萬個，只算前 5 萬個。</p>' : ''}
       ${usageBlock(`Google 地圖（${st.maps?.since ? md(st.maps.since).split(' ')[0] : '本月'} 起）`, st.maps)}
       ${usageBlock('Firebase（今天）', st.firestore)}
