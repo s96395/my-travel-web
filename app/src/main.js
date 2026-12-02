@@ -983,10 +983,8 @@ function dropStay(id, t) {
   if (!dst || src?.closest('.items') !== dst.closest('.items')) { toast(`${label}只能在當天移動${date ? '' : '，日期請到交通住宿修改'}`); return; }
   const after = stopNear(t, id, -1);
   if (after === null) return;
-  const st = allStays(S, curTrip()).find(x => x.id === sid);
-  if (!st) return;
-  const val = date ? { ...(st[field] || {}), [date]: after } : after;
-  updateRecord(S.tripId, 'stays', sid, { [field]: val }, S.user, S.nickname)
+  // 每天的位置只改那一天（fromAfter.日期），兩個人同時拖不同天不會互相蓋掉
+  updateRecord(S.tripId, 'stays', sid, { [date ? `${field}.${date}` : field]: after }, S.user, S.nickname)
     .catch(err => { console.error(err); toast('儲存失敗，請稍後再試'); });
 }
 
