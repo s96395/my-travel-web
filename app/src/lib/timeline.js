@@ -38,8 +38,9 @@ export function dayEvents(date, { flights = [], transits = [], stays = [] }, ite
     const land = kind === 'flight' && arr && at(r.arr) !== null;
     ev.push({ kind, id: r.id, t: dep ? at(r.dep) : at(r.arr), end: arr ? at(r.arr) : null, departs: dep, ...(land ? { ready: at(r.arr) + LAND_MIN } : {}), title, sub: [no, dep ? `${r.dep.slice(11)} 出發` : '', arr ? `${r.arr.slice(11)} 抵達` : ''].filter(Boolean).join('・') });
   };
-  flights.forEach(f => move('flight', f, `${f.from || '?'} → ${f.to || '?'}`, f.flightNo));
-  transits.forEach(t => move('transit', t, `${t.from || '?'} → ${t.to || '?'}`, t.number || ''));
+  // 機場、地點沒填寫「未填」（點了可以直接去補）
+  flights.forEach(f => move('flight', f, `${f.from || '未填'} → ${f.to || '未填'}`, f.flightNo));
+  transits.forEach(t => move('transit', t, `${t.from || '未填'} → ${t.to || '未填'}`, t.number || ''));
   const checked = items.some(it => /入住|check.?in/i.test(it.title || ''));
   const real = items.filter(it => it.kind !== 'area' && !it.backupOf);
   const firstStay = real[0]?.type === 'stay', lastStay = real.length > 0 && real[real.length - 1].type === 'stay';
