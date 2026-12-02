@@ -246,11 +246,13 @@ export function mapData(S, trip) {
 const evOf = (S, trip, date, its) => dayEvents(date, { flights: allFlights(S, trip), transits: S.transitDocs, stays: allStays(S, trip) }, its,
   S.items.filter(x => x.type === 'stay' && Number.isFinite(x.lat) && Number.isFinite(x.lng)));
 const EV_ICON = { flight: ICON.plane, transit: ICON.train, in: ICON.bed, out: ICON.bed, home: ICON.bed, airport: ICON.plane };
-// 退房、入住可以長按拖到別的位置（日期還是看交通住宿）
-const eventHtml = r => `<button type="button" class="item auto" data-act="tab" data-v="move" data-type="${['in', 'out', 'home'].includes(r.kind) ? 'stay' : 'transport'}"${r.drag ? ` data-iid="${esc(r.drag)}"` : ''}>
+// 交通住宿排進來的列：圖示就分得出來，不另外寫標籤；點了直接打開那筆班機、交通或住宿來改
+// 退房、入住、從飯店出發、回到飯店可以拖曳（有把手）；班機、交通是固定的，沒有把手
+const EV_ACT = { flight: 'flightForm', transit: 'transitForm', in: 'stayForm', out: 'stayForm', home: 'stayForm' };
+const eventHtml = r => `<button type="button" class="item auto" ${EV_ACT[r.kind] ? `data-act="${EV_ACT[r.kind]}" data-id="${esc(r.id)}"` : 'data-act="tab" data-v="move"'} title="點了修改，日期和時間在交通住宿"${r.drag ? ` data-iid="${esc(r.drag)}"` : ''}>
     <span class="ico" aria-hidden="true">${EV_ICON[r.kind]}</span>
     <div class="grow" style="flex:1"><h4>${r.at !== null && !r.est ? `<span class="data" style="color:var(--accent)">${hmOf(r.at)}</span> ` : ''}${esc(r.title)}</h4>${r.sub ? `<p>${esc(r.sub)}</p>` : ''}</div>
-    <span class="tag">交通住宿</span>${r.drag ? GRIP : ''}
+    ${r.drag ? GRIP : ''}
   </button>`;
 // 站與站之間的交通時間畫在虛線上，點了開 Google 地圖路線
 function legHtml(r) {
@@ -392,7 +394,7 @@ export function daySheet(S, trip, p, kind) {
     ${two && sel ? `<div style="position:sticky;bottom:0;display:grid;gap:8px;background:var(--surface);padding-top:4px">${spotPick(S, p, sel, kind === 'moved' ? p.id : '', bad)}<button type="button" class="btn primary" data-act="dayPick" data-d="${sel}">${verb}第 ${sel} 天</button></div>` : ''}
     ${kind === 'place' && p.stay ? '<button type="button" class="linkbtn" data-act="close">取消</button>' : kind === 'place' ? '<button type="button" class="linkbtn" data-act="pickWish">改加入收藏</button>' : kind === 'moved' ? '<button type="button" class="linkbtn" data-act="addedUndo">不加了（復原）</button>' : '<button type="button" class="linkbtn" data-act="close">先不排，留在收藏</button>'}`);
 }
-// 會排在哪裡：預設最順路的位置，可以改成這天任何一站後面；選項的值是「排在哪一站前面」（空的是最後面）
+// 會排在哪裡：預設排在最後（照清單一筆筆加不會亂掉），最順路的位置標在選項上；選項的值是「排在哪一站前面」（空的是最後面）
 function spotPick(S, p, day, self, bad) {
   const list = itemsOfDay(S.items, day).filter(it => it.id !== self);
   if (!list.length) return '<p class="small muted" style="margin:0">這天還沒有安排，會是第一站。</p>';
@@ -400,7 +402,7 @@ function spotPick(S, p, day, self, bad) {
   const name = it => (it.kind === 'area' ? `「${esc(it.area || it.title)}」區域` : `「${esc(it.title)}」`);
   const opts = [{ v: list[0].id, t: '排在最前面' }, ...list.map((it, i) => ({ v: list[i + 1]?.id || '', t: `排在${name(it)}後面` }))];
   return `<label class="small" style="display:grid;gap:4px">會排在
-    <select class="input" id="dp-pos">${opts.map(o => `<option value="${esc(o.v)}"${o.v === best ? ' selected' : ''}>${o.t}${o.v === best && !bad && hasXY(p) ? '（最順路）' : ''}</option>`).join('')}</select></label>`;
+    <select class="input" id="dp-pos">${opts.map(o => `<option value="${esc(o.v)}"${o.v === '' ? ' selected' : ''}>${o.t}${o.v === best && !bad && hasXY(p) ? '（最順路）' : ''}</option>`).join('')}</select></label>`;
 }
 
 // 這個區域的卡片排在哪幾天
