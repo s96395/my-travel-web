@@ -246,10 +246,11 @@ export function mapData(S, trip) {
 const evOf = (S, trip, date, its) => dayEvents(date, { flights: allFlights(S, trip), transits: S.transitDocs, stays: allStays(S, trip) }, its,
   S.items.filter(x => x.type === 'stay' && Number.isFinite(x.lat) && Number.isFinite(x.lng)));
 const EV_ICON = { flight: ICON.plane, transit: ICON.train, in: ICON.bed, out: ICON.bed, home: ICON.bed, airport: ICON.plane };
-const eventHtml = r => `<button type="button" class="item auto" data-act="tab" data-v="move" data-type="${['in', 'out', 'home'].includes(r.kind) ? 'stay' : 'transport'}">
+// 退房、入住可以長按拖到別的位置（日期還是看交通住宿）
+const eventHtml = r => `<button type="button" class="item auto" data-act="tab" data-v="move" data-type="${['in', 'out', 'home'].includes(r.kind) ? 'stay' : 'transport'}"${r.drag ? ` data-iid="${esc(r.drag)}"` : ''}>
     <span class="ico" aria-hidden="true">${EV_ICON[r.kind]}</span>
     <div class="grow" style="flex:1"><h4>${r.at !== null && !r.est ? `<span class="data" style="color:var(--accent)">${hmOf(r.at)}</span> ` : ''}${esc(r.title)}</h4>${r.sub ? `<p>${esc(r.sub)}</p>` : ''}</div>
-    <span class="tag">交通住宿</span>
+    <span class="tag">交通住宿</span>${r.drag ? GRIP : ''}
   </button>`;
 // 站與站之間的交通時間畫在虛線上，點了開 Google 地圖路線
 function legHtml(r) {
