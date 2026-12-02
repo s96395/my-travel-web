@@ -408,8 +408,8 @@ function readRoute() {
   const m = location.hash.match(/^#\/trip\/([\w-]+)$/), j = location.hash.match(/^#\/join\/([\w-]+)\/([\w-]*)$/), sh = location.hash.match(/^#\/s\/([\w-]+)$/);
   const was = S.view;
   S.view = m ? 'trip' : j ? 'join' : sh ? 'share' : 'home';
-  // 唯讀分享 #/s/<代碼>：換了代碼才重讀，從第 1 天開始看
-  if (sh && S.share?.id !== sh[1]) Object.assign(S, { share: { id: sh[1], state: 'load' }, sday: 1, stab: 'plan' });
+  // 唯讀分享 #/s/<代碼>：換了代碼才重讀
+  if (sh && S.share?.id !== sh[1]) Object.assign(S, { share: { id: sh[1], state: 'load' } });
   S.tripId = m ? m[1] : null;
   // 從別的頁面回到加入頁時重新讀一次，避免停在上次的步驟
   if (j && (was !== 'join' || S.join?.tripId !== j[1] || S.join?.key !== j[2])) S.join = { tripId: j[1], key: j[2], step: 'load', pick: null, newName: '', amount: 0 };
@@ -1944,8 +1944,8 @@ const actions = {
     try { await navigator.clipboard.writeText(url); toast('已複製邀請連結'); } catch { $('#invite')?.select(); toast('請長按連結自行複製'); }
   },
   // 唯讀分享頁：切換天數、切換行程／交通住宿
-  sday(el) { S.sday = +el.dataset.v || 1; render(); window.scrollTo(0, 0); },
-  stab(el) { S.stab = el.dataset.v === 'move' ? 'move' : 'plan'; render(); window.scrollTo(0, 0); },
+  // 唯讀分享頁：跳到某一天或交通住宿（整趟在同一頁）
+  sjump(el) { document.getElementById(`sh-${el.dataset.v}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
   // 唯讀分享：每次按都把內容更新成最新的（備註照「顯示備註」勾選），再複製連結
   async shareTrip(el) {
     const trip = curTrip();
