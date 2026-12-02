@@ -12,7 +12,7 @@ import { todayString } from './lib/dates.js';
 import { renderLogin, loginErrorText, inAppName } from './views/login.js';
 import { renderTrip, tabButtons, cropSheet, dlSheet, coverSheet } from './views/trip.js';
 import { sceneUrl } from './ui/scene.js';
-import { quickTimeSheet, readQuickTime, itemMenuSheet, itemFormSheet, localLang, readItemForm, importSheet, mapData, areaSheet, areaMoveSheet, areaDistSheet, daySheet, driverData, driverSheet, driverText, addDay } from './views/plan.js';
+import { quickTimeSheet, readQuickTime, itemMenuSheet, itemFormSheet, localLang, readItemForm, importSheet, mapData, areaSheet, areaMoveSheet, areaDistSheet, daySheet, driverData, driverSheet, driverText, addDay, hotelOf } from './views/plan.js';
 import { parseSavedList, findCoords, coordsFromUrl, clusterNear, farOff } from './lib/places.js';
 import { watchItinerary, addItem, updateItem, deleteItem, restoreItem, saveMoves } from './data/itinerary.js';
 import { normalizeItem, planMove, stepTarget, planAreaMove, nextOrder, itemsOfDay, isMapLink, onMap, geoKey, sameName, afterArea, bestSpot, centerOf, placeUrl } from './lib/itinerary.js';
@@ -621,8 +621,11 @@ async function placeAct(kind, p, day, beforeId) {
     if (t) t.value = p.title || '';
     return false;
   }
-  // 存地點代碼和查到座標的時間（Google 規定座標最多存 30 天）
-  const xy = { lat: p.lat, lng: p.lng, exact: true, placeId: p.pid || '', geoAt: Date.now() };
+  // 搜尋到的地點就是這趟登記的住宿：用飯店圖示加入，同一天可以加好幾次（例如中午回飯店休息）
+  const stay = !p.stay && allStays(S, curTrip()).find(s => (p.pid && (s.gid === p.pid || s.placeId === p.pid)) || (s.name && sameName(s.name, p.title)));
+  if (stay) { p = { ...p, type: 'stay', stay: true }; if (kind !== 'placeWish') toast('這是你這趟的住宿，會用飯店圖示加入'); }
+  // 存地點代碼和查到座標的時間（Google 規定座標最多存 30 天）；回飯店有時查不到座標，只存地點代碼
+  const xy = Number.isFinite(p.lat) ? { lat: p.lat, lng: p.lng, exact: true, placeId: p.pid || '', geoAt: Date.now() } : { placeId: p.pid || '' };
   if (kind === 'placeWish') {
     if (p.url && S.wishDocs.some(w => w.url === p.url)) { toast(`「${p.title}」已經在收藏了`); return false; }
     S.busy = true;
@@ -632,13 +635,13 @@ async function placeAct(kind, p, day, beforeId) {
   }
   // 「加入第 N 天 ▾」或還沒選天數：先跳出要加在哪一天（預設 day），看過會排在哪裡再加入
   if (kind === 'placePick' || !day) { pickSheet({ kind: 'place', p, day }, p, 'place'); return false; }
-  if (p.url && S.items.some(it => it.day === day && it.address === p.url)) { toast(`「${p.title}」已經在第 ${day} 天了`); return false; }
+  if (!p.stay && p.url && S.items.some(it => it.day === day && it.address === p.url)) { toast(`「${p.title}」已經在第 ${day} 天了`); return false; }
   S.busy = true;
   const tid = S.tripId;
   try {
     const spot = beforeId === undefined ? bestSpot(itemsOfDay(S.items, day), p) : spotAt(day, beforeId);
     const area = await districtArea(p);
-    const ref = await addItem(tid, { title: p.title, type: p.type, priority: '', reservationTime: '', area, address: p.url, note: '', ...xy, day, order: nextOrder(S.items, day) }, S.user, S.nickname);
+    const ref = await addItem(tid, { title: p.title, type: p.type || 'attraction', priority: '', reservationTime: '', area, address: p.url || '', note: '', ...xy, day, order: nextOrder(S.items, day) }, S.user, S.nickname);
     S.busy = false;
     if (spot.beforeId) await moveItem(ref.id, { day, beforeId: spot.beforeId }, true);
     if (beforeId === undefined) addedToast(tid, ref.id, spotMsg(day, spot));
@@ -1444,6 +1447,13 @@ const actions = {
     if (k.kind === 'wish') { if (await wishToDay(k.id, day, before ?? '') && S.card?.kind === 'wish') closeCard(); }
     else if (k.kind === 'area') await areaToDay(k.area, day);
     else if (k.kind === 'place' && await placeAct('placeAdd', k.p, day, before ?? '')) { if (S.card?.kind === 'place') closeCard(); else import('./ui/map.js').then(m => m.clearPlace()).catch(console.error); }
+  },
+  // 加一站「回飯店」：帶入這天住的那間，先選排在哪裡再加入（同一天可以加好幾筆）
+  backHotel(el) {
+    const t = curTrip(), d = +el.dataset.d, s = t && hotelOf(S, t, d);
+    if (!s || S.offline) return;
+    const p = { title: s.name, pid: s.gid || s.placeId || '', url: '', type: 'stay', stay: true, ...(Number.isFinite(s.lat) ? { lat: s.lat, lng: s.lng } : {}) };
+    pickSheet({ kind: 'place', p, day: d }, p, 'place');
   },
   async pickWish() {
     const k = S.pick;
