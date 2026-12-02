@@ -8,9 +8,9 @@ import { parseDate, toDateString, daysBetween, monthDay } from '../lib/dates.js'
 import { navHref, MEAL_LABEL } from '../lib/itinerary.js';
 import { sortFlights, sortStays, nights, flightMinutes, durationText } from '../lib/flights.js';
 
+// 名稱前的小符號：類別優先，沒有類別就看地點類型（取代原本右側的大圖示）
 const MEAL_EMO = { food: '🍴', sight: '📷', shop: '🛍️', station: '🚉' };
-const TYPE_ICON = { attraction: 'pin', restaurant: 'food', cafe: 'cafe', shopping: 'shop', transport: 'train', stay: 'bed', other: 'note' };
-const MEAL_ICON = { food: 'food', sight: 'camera', shop: 'shop', station: 'train' };
+const TYPE_EMO = { restaurant: '🍴', cafe: '☕', shopping: '🛍️', transport: '🚉', stay: '🛏️' };
 
 const dayCount = t => (t.startDate && t.endDate ? daysBetween(t.startDate, t.endDate) + 1 : 0);
 const dateOf = (t, d) => { if (!t.startDate) return ''; const x = parseDate(t.startDate); x.setDate(x.getDate() + d - 1); return toDateString(x); };
@@ -28,50 +28,46 @@ const daysOf = data => {
   return Array.from({ length: max }, (_, i) => i + 1);
 };
 
+// 封面：照片放大，旅程名稱壓在照片上，下面一行日期、天數、地點
 function hero(data) {
   const t = data.trip || {}, v = viewTrip(t), n = dayCount(t);
-  const when = [t.startDate && t.endDate ? `${t.startDate.replaceAll('-', '.')}–${t.endDate.slice(5).replace('-', '.')}` : '', n ? `${n} 天` : ''].filter(Boolean).join('・');
-  return `<div class="shhero">${art(v, data.cover)}<span class="shtag">唯讀分享</span></div>
-  <div class="shtitle"><h1>${esc(t.title || '未命名旅程')}</h1><span class="small muted">${esc(when)}</span></div>`;
+  const facts = [
+    t.startDate && t.endDate ? `<b>${md(t.startDate)}–${md(t.endDate)}</b>` : '',
+    n ? `${n} 天${n > 1 ? ` ${n - 1} 夜` : ''}` : '',
+    esc([t.country, t.city].filter(Boolean).join(' ')),
+  ].filter(Boolean).join('・');
+  return `<div class="shhero">${art(v, data.cover)}<span class="shtag">唯讀分享・沈迷旅行</span>
+    <div class="shtitle"><span class="shkick">Travel Itinerary</span><h1>${esc(t.title || '未命名旅程')}</h1></div></div>
+  ${facts ? `<p class="shfacts">${facts}</p>` : ''}`;
 }
 
-function card(it, data) {
-  const t = data.trip || {};
-  if (it.kind === 'area') return `<div class="sharea small muted">${ICON.pin}整區：<b>${esc(it.title)}</b>，到當地再挑</div>`;
-  const icon = ICON[MEAL_ICON[it.meal] || TYPE_ICON[it.type] || 'pin'];
-  const when = it.time ? `<span class="data">${esc(it.time)}</span><span class="tag good">已預約</span>` : it.timeText ? `<span class="small muted">${esc(it.timeText)}</span>` : '';
-  const note = [it.tip, it.note].filter(Boolean).join('\n');
-  return `<div class="shcard">
-    <div class="shmeta"><span class="shno">${it.n}</span>${when}</div>
-    <h3>${it.must ? '<span title="重點">⭐</span> ' : ''}${MEAL_EMO[it.meal] ? `<span title="${MEAL_LABEL[it.meal]}">${MEAL_EMO[it.meal]}</span> ` : ''}${esc(it.title)}</h3>
-    ${note ? `<p class="shnote">${esc(note)}</p>` : ''}
-    <span class="shico" aria-hidden="true">${icon}</span>
-    <div class="shacts"><a class="btn sm" href="${esc(stopNav(it, t))}" target="_blank" rel="noopener">${ICON.map}導航</a></div>
-  </div>`;
-}
 const stopNav = (it, t) => navHref({ title: it.title, area: it.area, address: it.mapUrl || '', placeId: it.placeId || '' }, t.city, t.country);
+const navBtn = href => `<a class="shnav" href="${esc(href)}" target="_blank" rel="noopener" aria-label="導航">${ICON.map}</a>`;
 
-// 今日路線示意：照順序把站用號碼和虛線連起來，最後接當晚住宿；只看順序，不是實際位置（不用 Google，不花額度）
-function route(its, stay) {
-  const stops = its.filter(it => it.n);
-  if (stops.length < 2) return '';
-  const li = stops.map(it => `<li><span class="shno">${it.n}</span>${esc(it.title)}</li>`);
-  if (stay) li.push(`<li class="end">${ICON.bed}${esc(stay.name)}</li>`);
-  return `<ol class="shroute" aria-label="今日路線">${li.join('')}</ol>`;
+// 一站一行：左邊有預約的放時間，沒有就放順序號碼
+function row(it, t) {
+  if (it.kind === 'area') return `<li class="area"><span class="k"></span><span class="t">${ICON.pin}整區：<b>${esc(it.title)}</b>，到當地再挑</span></li>`;
+  const emo = MEAL_EMO[it.meal] || TYPE_EMO[it.type] || '';
+  const sub = [it.time ? '已預約' : '', it.timeText || ''].filter(Boolean).join('・');
+  const note = [sub, it.tip, it.note].filter(Boolean).join('\n');
+  return `<li><span class="k${it.time ? ' tm' : ''}">${it.time ? esc(it.time) : String(it.n).padStart(2, '0')}</span>
+    <span class="t">${it.must ? '<span title="重點">⭐</span> ' : ''}${emo ? `<span title="${MEAL_LABEL[it.meal] || ''}">${emo}</span> ` : ''}${esc(it.title)}${note ? `<small>${esc(note)}</small>` : ''}</span>
+    ${navBtn(stopNav(it, t))}</li>`;
 }
 
-function planView(S, data) {
-  const t = data.trip || {}, days = daysOf(data), d = days.includes(S.sday) ? S.sday : 1;
-  const date = dateOf(t, d), its = dayStops(data, d);
+// 每天一張票根：左邊直排 DAY，中間是各站，撕線下面寫當晚住哪
+function ticket(data, d) {
+  const t = data.trip || {}, date = dateOf(t, d), its = dayStops(data, d);
   const areas = [...new Set(its.map(it => it.area).filter(Boolean))];
   const stay = (data.stays || []).find(s => date && s.checkInDate <= date && date < s.checkOutDate);
-  const pills = days.map(x => { const ds = dateOf(t, x); return `<button type="button" class="shpill" data-act="sday" data-v="${x}" aria-pressed="${x === d}"><b>${ds ? md(ds) : `第 ${x} 天`}</b><small>${ds ? '週' + '日一二三四五六'[parseDate(ds).getDay()] : ''}</small></button>`; }).join('');
-  return `<div class="shpills" role="group" aria-label="選擇天數">${pills}</div>
-  <div class="shbody">
-    <div class="shday"><span class="small muted">第 ${d} 天${date ? `・${esc(monthDay(date))}` : ''}</span><h2>${esc(areas.join('、') || `第 ${d} 天`)}</h2></div>
-    ${route(its, stay) || (stay ? `<p class="shstay small muted">${ICON.bed}住 <b>${esc(stay.name)}</b></p>` : '')}
-    ${its.length ? its.map(it => card(it, data)).join('') : '<p class="muted" style="text-align:center">這天還沒有安排行程</p>'}
-  </div>`;
+  const wd = date ? `（${'日一二三四五六'[parseDate(date).getDay()]}）` : '';
+  return `<section class="shtk" id="sh-d${d}">
+    <div class="main"><div class="band">DAY ${d}</div><div class="body">
+      ${date ? `<span class="hd">${md(date)}${wd}</span>` : ''}${areas.length ? `<h2>${esc(areas.join('・\u200b'))}</h2>` : ''}
+      ${its.length ? `<ol class="rows">${its.map(it => row(it, t)).join('')}</ol>` : '<p class="shnone">這天還沒有安排行程</p>'}
+    </div></div>
+    ${stay ? `<div class="shstub">${ICON.bed}<small>今晚住</small><b>${esc(stay.name)}</b></div>` : ''}
+  </section>`;
 }
 
 function moveView(data) {
@@ -82,25 +78,25 @@ function moveView(data) {
     <div class="body"><div><b class="c">${esc(f.from || '')}</b><span class="t">${esc((f.dep || '').slice(11, 16))}</span><small>${esc(f.fromCity || '')}</small></div>
       <div class="mid">${m ? esc(durationText(m)) : ''}<i></i></div>
       <div class="r"><b class="c">${esc(f.to || '')}</b><span class="t">${esc((f.arr || '').slice(11, 16))}</span><small>${esc(f.toCity || '')}</small></div></div></div>`; };
-  const st = s => { const n = nights(s); const nav = navHref({ title: s.name, placeId: s.gid || '' }, t.city, t.country); return `<div class="shcard stay">
-    <span class="small muted">${esc(md(s.checkInDate))}${s.checkOutDate ? ` → ${esc(md(s.checkOutDate))}` : ''}${n ? `<span class="tag">${n} 晚</span>` : ''}</span>
-    <h3>${esc(s.name)}</h3><div class="shacts"><a class="btn sm" href="${esc(nav)}" target="_blank" rel="noopener">${ICON.map}導航</a></div></div>`; };
-  return `<div class="shbody">
-    ${flights.length ? `<h2 class="shsec">班機</h2>${flights.map(fl).join('')}` : ''}
-    ${stays.length ? `<h2 class="shsec">住宿</h2>${stays.map(st).join('')}` : ''}
-    ${!flights.length && !stays.length ? '<p class="muted" style="text-align:center">沒有分享班機和住宿</p>' : ''}
-  </div>`;
+  const st = s => { const n = nights(s); const nav = navHref({ title: s.name, placeId: s.gid || '' }, t.city, t.country); return `<div class="shstay">
+    <div class="t"><small>${esc(md(s.checkInDate))}${s.checkOutDate ? ` → ${esc(md(s.checkOutDate))}` : ''}${n ? `・${n} 晚` : ''}</small><b>${esc(s.name)}</b></div>${navBtn(nav)}</div>`; };
+  if (!flights.length && !stays.length) return '';
+  return `<section class="shmove" id="sh-move"><h2>交通住宿</h2>
+    ${flights.map(fl).join('')}${stays.map(st).join('')}</section>`;
 }
 
+// 整趟排在同一頁往下捲，上方按鈕跳到那一天
 export function renderShare(S) {
   const sh = S.share;
   if (!sh || sh.state === 'load') return '<div class="boot"><div class="brand">沈迷旅行</div><div class="spin" aria-hidden="true"></div><p>載入中…</p></div>';
   if (sh.state !== 'ok') return `<div class="shempty"><h2>這個分享連結打不開</h2><p class="muted">${sh.state === 'err' ? '讀取失敗，請確認網路後重新整理。' : '可能已經關閉分享，或連結不完整，請跟分享給你的人確認。'}</p><a class="btn" href="#/">回到沈迷旅行</a></div>`;
-  const data = sh.data, tab = S.stab === 'move' ? 'move' : 'plan';
+  const data = sh.data, days = daysOf(data), move = moveView(data);
   const at = data.updatedAt?.toDate ? data.updatedAt.toDate() : null;
   const upd = at ? `${at.getFullYear()}/${at.getMonth() + 1}/${at.getDate()} ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}` : '';
-  return `<div class="shpage">${hero(data)}
-  ${tab === 'plan' ? planView(S, data) : moveView(data)}
-  <p class="shfoot small muted">${upd ? `最後更新 ${upd}<br>` : ''}用「沈迷旅行」規劃・<a href="#/">我也要規劃旅程</a></p>
-  <nav class="shtabs"><button type="button" data-act="stab" data-v="plan" aria-pressed="${tab === 'plan'}">${ICON.cal}行程</button><button type="button" data-act="stab" data-v="move" aria-pressed="${tab === 'move'}">${ICON.plane}交通住宿</button></nav></div>`;
+  const jump = days.map(d => `<button type="button" data-act="sjump" data-v="d${d}">DAY ${d}</button>`).join('') + (move ? '<button type="button" data-act="sjump" data-v="move">交通住宿</button>' : '');
+  return `<div class="shpage"><div class="shwrap">${hero(data)}
+  <nav class="shjump" aria-label="跳到">${jump}</nav>
+  ${days.map(d => ticket(data, d)).join('')}
+  ${move}
+  <p class="shfoot">${upd ? `最後更新 ${upd}<br>` : ''}用「沈迷旅行」規劃・<a href="#/">我也要規劃旅程</a></p></div></div>`;
 }
