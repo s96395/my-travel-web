@@ -50,9 +50,10 @@ export function dayEvents(date, { flights = [], transits = [], stays = [] }, ite
   stays.forEach(s => {
     const place = stayPlace(s, spots, stays.length === 1);
     if (s.checkOutDate === date) {
-      // 退房日：前一晚住這裡，第一站前面加「從飯店出發」；退房排在最後
-      if (real.length && !firstStay && s.checkInDate < date) ev.push({ kind: 'home', id: s.id, pos: 'start', title: `從 ${s.name} 出發`, place });
-      if (!has(text, '退房')) ev.push({ kind: 'out', id: s.id, pos: 'end', ...(leave !== null ? { t: leave, est: true } : {}), title: `退房・${s.name}`, place });
+      // 退房日：退房排在當天最前面（第一站從飯店算起）；當天要搭機時改成第一站前面「從飯店出發」，退房和出發去機場一起排最後
+      const out = !has(text, '退房');
+      if (real.length && !firstStay && s.checkInDate < date && (leave !== null || !out)) ev.push({ kind: 'home', id: s.id, pos: 'start', title: `從 ${s.name} 出發`, place });
+      if (out) ev.push({ kind: 'out', id: s.id, pos: leave !== null ? 'end' : 'start', ...(leave !== null ? { t: leave, est: true } : {}), title: `退房・${s.name}`, place });
     }
     // 抵達日：還沒入住就加「入住」；行程裡已經有這間住宿（例如先去寄放行李）就加「回到飯店」
     if (s.checkInDate === date && !lastStay) {

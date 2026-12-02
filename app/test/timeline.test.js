@@ -120,6 +120,18 @@ test('抵達日加回到飯店；退房日從飯店出發，退房、出發去�
   assert.ok(!rows[rows.length - 2].sub);
 });
 
+test('換飯店那天：退房排最前、入住排最後', () => {
+  const data = { stays: [
+    { id: 'a', name: '小倉飯店', checkInDate: '2026-12-05', checkOutDate: '2026-12-07' },
+    { id: 'b', name: '博多飯店', checkInDate: '2026-12-07', checkOutDate: '2026-12-09' },
+  ] };
+  const its = [it('A', { time: '10:00' }), it('B', { time: '17:00' })];
+  const rows = buildDay(its, dayEvents('2026-12-07', data, its));
+  assert.deepEqual(rows.map(r => r.kind === 'item' ? r.it.title : r.title), ['退房・小倉飯店', 'A', 'B', '入住・博多飯店']);
+  // 還沒排行程也一樣
+  assert.deepEqual(buildDay([], dayEvents('2026-12-07', data, [])).map(r => r.kind), ['out', 'in']);
+});
+
 test('有空再去的站顯示大約時間，但不把後面的站往後推', () => {
   const rows = buildDay([it('A', { time: '09:00', stay: 60 }), it('B', { priority: 'optional', stay: 120 }), it('C')], []);
   assert.deepEqual(rows.map(r => r.at), [540, 600, 600]);
