@@ -1349,7 +1349,6 @@ body:has(.shpage){margin:0;background:#1d5a96}.device:has(.shpage){max-width:non
 .shtk .shstub::before,.shtk .shstub::after{content:"";position:absolute;top:-11px;width:20px;height:20px;border-radius:50%;background:#1d5a96}
 .shtk .shstub::before{left:-10px}.shtk .shstub::after{right:-10px}
 .shtk .shstub svg,.shtk .shstub .ic{width:18px;height:18px;color:#1f5b9a}
-.shtk .shstub small{color:#6b7a90}
 .shmove{margin:26px 14px 0;display:grid;gap:12px;scroll-margin-top:60px}
 .shmove h2{font-size:18px;color:#fff;display:flex;align-items:center;gap:8px}.shmove h2::before{content:"";width:8px;height:8px;border-radius:50%;background:#f6b04a}
 .shstay{display:flex;align-items:center;gap:10px;background:#fff;color:#14305a;border-radius:6px;padding:10px 12px 10px 16px;border-left:6px solid #14305a}
