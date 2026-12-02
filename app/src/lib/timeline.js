@@ -62,10 +62,12 @@ export function dayEvents(date, { flights = [], transits = [], stays = [] }, ite
       if (real.length && !firstStay && s.checkInDate < date && (!out || at.pos !== 'start')) ev.push(from());
       if (out) ev.push({ kind: 'out', id: s.id, ...at, ...drag('out'), title: `退房・${s.name}`, place });
     }
-    // 抵達日：加「入住」（先去飯店寄放行李也一樣，真正入住是晚上回來）；行程裡已經有寫「入住」的站就改成「回到飯店」
-    if (s.checkInDate === date && !lastStay) {
-      if (!checked) ev.push({ kind: 'in', id: s.id, ...(spot(s.inAfter) || { pos: 'end' }), ...drag('in'), title: `入住・${s.name}`, place });
-      else if (real.length) ev.push(back());
+    // 抵達日：下飛機後先「入住」（放行李），晚上最後「回到飯店」；沒搭飛機（例如換飯店）入住排最後
+    // 行程裡已經有寫「入住」的站就不再加入住
+    if (s.checkInDate === date) {
+      const land = ev.find(e => e.kind === 'flight' && e.end !== null);
+      if (!checked && (land || !lastStay)) ev.push({ kind: 'in', id: s.id, ...(spot(s.inAfter) || (land ? { pos: 'land', land: land.id } : { pos: 'end' })), ...drag('in'), title: `入住・${s.name}`, place });
+      if (real.length && !lastStay && (checked || land)) ev.push(back());
     }
     if (real.length && s.checkInDate < date && date < s.checkOutDate) { // 還沒排行程的日子不加
       if (!firstStay) ev.push(from());
@@ -103,6 +105,10 @@ export function buildDay(items, events, legs = new Map()) {
     rows.forEach((r, k) => { if (timeOf(r) !== null && timeOf(r) <= e.t) i = k + 1; });
     if (!anyTime && e.t >= 720) i = rows.length;
     rows.splice(i, 0, { ...e });
+  });
+  // 抵達日的入住：緊接在落地的班機後面（班機那列不在就放最前面）
+  events.filter(e => e.pos === 'land').forEach(e => {
+    rows.splice(rows.findIndex(r => r.kind === 'flight' && r.id === e.land) + 1, 0, { ...e, t: null });
   });
   // 拖曳過的退房、入住：緊接在那一站後面
   events.filter(e => e.pos === 'after').forEach(e => {
@@ -142,7 +148,7 @@ export function buildDay(items, events, legs = new Map()) {
       // 沒填停留多久就依類型抓時間；住宿、交通不停留，時間接著往下算
       const st = r.it.stay || DEFAULT_STAY[r.it.type] || 0;
       clock = r.at !== null ? r.at + st : null;
-    } else if (r.pos === 'after') {
+    } else if (r.pos === 'after' || r.pos === 'land') {
       // 排在兩站中間的退房、入住：不推算時間；下一站的交通從飯店算起（飯店有位置時）
       r.at = null;
       if (hasXY(r.place)) prev = r.place;

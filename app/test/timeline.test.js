@@ -154,6 +154,16 @@ test('拖曳過的退房、入住排在指定那站後面；那站不在這天�
   assert.equal(dayEvents('2026-12-07', { stays: [{ ...data.stays[0], legacy: 'hotel' }] }, its)[0].drag, undefined);
 });
 
+test('抵達日下飛機後先入住，最後回到飯店', () => {
+  const data = {
+    flights: [{ id: 'f', flightNo: 'JX310', from: 'RMQ', to: 'PUS', dep: '2026-11-21 08:00', arr: '2026-11-21 11:15' }],
+    stays: [{ id: 's', name: 'Lavi', checkInDate: '2026-11-21', checkOutDate: '2026-11-24' }],
+  };
+  const its = [it('Lavi 寄放行李', { type: 'stay' }), it('A')];
+  const rows = buildDay(its, dayEvents('2026-11-21', data, its));
+  assert.deepEqual(rows.map(r => r.kind === 'item' ? r.it.title : r.title), ['RMQ → PUS', '入住・Lavi', 'Lavi 寄放行李', 'A', '回到 Lavi']);
+});
+
 test('從飯店出發、回到飯店每天各自記拖曳位置', () => {
   const data = { stays: [{ id: 's', name: '海雲台飯店', checkInDate: '2026-11-20', checkOutDate: '2026-11-23',
     fromAfter: { '2026-11-21': 'A' }, backAfter: { '2026-11-21': '' } }] };
