@@ -984,6 +984,9 @@ function dropStay(id, t) {
   if (!field) return;
   const src = document.querySelector(`.item[data-iid="${CSS.escape(id)}"]`), dst = t.kind === 'item' && document.querySelector(`.item[data-iid="${CSS.escape(t.id)}"]`);
   if (!dst || src?.closest('.items') !== dst.closest('.items')) { toast(`${label}只能在當天移動${date ? '' : '，日期請到交通住宿修改'}`); return; }
+  // 入住不能排在抵達班機前面（還沒落地就入住）：放開的位置在班機之前就不移動
+  const land = kind === 'in' && [...dst.closest('.items').querySelectorAll('.item.auto[data-land]')].pop();
+  if (land && (land === dst ? t.before : !(land.compareDocumentPosition(dst) & Node.DOCUMENT_POSITION_FOLLOWING))) { toast('入住要排在抵達班機後面'); return; }
   const after = stopNear(t, id, -1);
   if (after === null) return;
   // 每天的位置只改那一天（fromAfter.日期），兩個人同時拖不同天不會互相蓋掉

@@ -249,7 +249,7 @@ const EV_ICON = { flight: ICON.plane, transit: ICON.train, in: ICON.bed, out: IC
 // 交通住宿排進來的列：圖示就分得出來，不另外寫標籤；點了直接打開那筆班機、交通或住宿來改
 // 退房、入住、從飯店出發、回到飯店可以拖曳（有把手）；班機、交通是固定的，沒有把手
 const EV_ACT = { flight: 'flightForm', transit: 'transitForm', in: 'stayForm', out: 'stayForm', home: 'stayForm' };
-const eventHtml = r => `<button type="button" class="item auto" ${EV_ACT[r.kind] ? `data-act="${EV_ACT[r.kind]}" data-id="${esc(r.id)}"` : 'data-act="tab" data-v="move"'} title="點了修改，日期和時間在交通住宿"${r.drag ? ` data-iid="${esc(r.drag)}"` : ''}>
+const eventHtml = r => `<button type="button" class="item auto" ${EV_ACT[r.kind] ? `data-act="${EV_ACT[r.kind]}" data-id="${esc(r.id)}"` : 'data-act="tab" data-v="move"'} title="點了修改，日期和時間在交通住宿"${r.kind === 'flight' && r.end != null ? ' data-land' : ''}${r.drag ? ` data-iid="${esc(r.drag)}"` : ''}>
     <span class="ico" aria-hidden="true">${EV_ICON[r.kind]}</span>
     <div class="grow" style="flex:1"><h4>${r.at !== null && !r.est ? `<span class="data" style="color:var(--accent)">${hmOf(r.at)}</span> ` : ''}${esc(r.title)}</h4>${r.sub ? `<p>${esc(r.sub)}</p>` : ''}</div>
     ${r.drag ? GRIP : ''}
