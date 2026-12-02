@@ -958,8 +958,41 @@ function syncTanks() {
   updateTrip(S.tripId, { totalTanks: total, tanksBy: by }).catch(err => console.warn('累計瓶數沒有更新', err));
 }
 
+// 放開的位置往前（dir -1）或往後（dir 1）找最近的一站，不算自動排進來的列、收藏和正在拖的那列；
+// 找不到回傳 ''（前面沒有站＝這天最前面），畫面上找不到那一列回傳 null
+function stopNear(t, skip, dir) {
+  const at = document.querySelector(`.item[data-iid="${CSS.escape(t.id)}"]`);
+  if (!at) return null;
+  const step = el => (dir < 0 ? el.previousElementSibling : el.nextElementSibling);
+  let el = t.before === (dir < 0) ? step(at) : at;
+  for (; el; el = step(el)) {
+    const id = el.matches('.item[data-iid]') ? el.dataset.iid : '';
+    if (id && id !== skip && !id.startsWith('ev:') && !id.startsWith('w:')) return id;
+  }
+  return '';
+}
+
+// 退房、入住拖到別的位置：記在住宿資料「排在哪一站後面」，日期不變（要改日期到交通住宿）
+function dropStay(id, t) {
+  const [, kind, sid] = id.split(':');
+  const label = kind === 'out' ? '退房' : '入住';
+  const src = document.querySelector(`.item[data-iid="${CSS.escape(id)}"]`), dst = t.kind === 'item' && document.querySelector(`.item[data-iid="${CSS.escape(t.id)}"]`);
+  if (!dst || src?.closest('.items') !== dst.closest('.items')) { toast(`${label}只能在當天移動，日期請到交通住宿修改`); return; }
+  const after = stopNear(t, id, -1);
+  if (after === null) return;
+  updateRecord(S.tripId, 'stays', sid, { [kind === 'out' ? 'outAfter' : 'inAfter']: after }, S.user, S.nickname)
+    .catch(err => { console.error(err); toast('儲存失敗，請稍後再試'); });
+}
+
 function onDrop(id, t) {
   if (!t) { toast('沒有放在行程裡，順序沒有改變'); return; }
+  if (id.startsWith('ev:')) { dropStay(id, t); return; }
+  // 放在退房、入住那一列旁邊：改成放在它前後最近的一站旁邊
+  if (t.kind === 'item' && t.id.startsWith('ev:')) {
+    const prev = stopNear(t, id, -1), next = prev ? '' : stopNear(t, id, 1);
+    if (!prev && !next) { toast('沒有放在行程裡，順序沒有改變'); return; }
+    t = prev ? { kind: 'item', id: prev, before: false } : { kind: 'item', id: next, before: true };
+  }
   // 從收藏拖過來的地點：拖到日期或某天就排在最後，拖到行程上就插在那個位置
   if (id.startsWith('w:')) {
     const ref = t.kind === 'item' ? findItem(t.id) : null;
