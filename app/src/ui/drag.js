@@ -12,15 +12,18 @@ export function initDrag({ canEdit, onLocked, onDrop, onSwapDays }) {
     const it = e.target.closest('.item[data-iid]');
     if (!it || e.target.closest(NO_DRAG) || (e.button && e.button !== 0)) return;
     DR.el = it; DR.id = it.dataset.iid; DR.sx = e.clientX; DR.sy = e.clientY; DR.py = e.clientY;
-    it.classList.add('pressing');
-    DR.timer = setTimeout(() => {
+    const lift = () => {
       if (!canEdit()) { it.classList.remove('pressing'); onLocked(); DR.el = null; return; }
-      DR.active = true; it.classList.remove('pressing'); it.classList.add('lifted');
+      DR.active = true; DR.moved = false; it.classList.remove('pressing'); it.classList.add('lifted');
       try { it.setPointerCapture(e.pointerId); } catch { /* 有些瀏覽器不支援 */ }
       if (navigator.vibrate) try { navigator.vibrate(15); } catch { /* 忽略 */ }
       DR.line = document.createElement('div'); DR.line.className = 'dropline';
       autoScroll();
-    }, 400);
+    };
+    // 用滑鼠按住把手：直接開始拖（電腦上看到把手會直接拖）；手機觸控、或按住整列，才要長按
+    if (e.pointerType === 'mouse' && e.target.closest('.grip')) { e.preventDefault(); lift(); return; }
+    it.classList.add('pressing');
+    DR.timer = setTimeout(lift, 400);
   });
 
   document.addEventListener('pointermove', e => {
@@ -30,7 +33,7 @@ export function initDrag({ canEdit, onLocked, onDrop, onSwapDays }) {
       if (Math.hypot(e.clientX - DR.sx, e.clientY - DR.sy) > 8) { clearTimeout(DR.timer); DR.el.classList.remove('pressing'); DR.el = null; }
       return;
     }
-    e.preventDefault(); DR.px = e.clientX; DR.py = e.clientY;
+    e.preventDefault(); DR.px = e.clientX; DR.py = e.clientY; DR.moved = true;
     DR.el.style.transform = `translate(${e.clientX - DR.sx}px, ${e.clientY - DR.sy}px) scale(1.02)`;
     const under = document.elementFromPoint(e.clientX, e.clientY);
     if (!under) return;
@@ -125,7 +128,8 @@ function endDrag(onDrop) {
   clearPill();
   el.classList.remove('lifted'); el.style.transform = '';
   document.querySelectorAll('.drop').forEach(x => x.classList.remove('drop'));
-  if (onDrop) onDrop(id, target);
+  // 按住後沒移動就放開（例如只是點一下把手）：不算拖曳，不跳提示
+  if (onDrop && (DR.moved || target)) onDrop(id, target);
 }
 
 // 日期按鈕長按拖到另一天的日期按鈕上：兩天的行程整天對調（「未排」不能拖，也不能當目標）
