@@ -589,21 +589,26 @@ textarea.input{resize:vertical;font-family:inherit}
 :root[data-style="i"] .bp-stub .count{display:flex;align-items:baseline;gap:6px;color:#fff;font-weight:700}
 :root[data-style="i"] .bp-stub .count b{font-size:40px;font-weight:900;line-height:1;color:#ffb08f;letter-spacing:-.03em}
 :root[data-style="i"] .hero.bpi .barcode{background:repeating-linear-gradient(90deg,#fff 0 2px,transparent 2px 4px,#fff 4px 5px,transparent 5px 8px,#fff 8px 11px,transparent 11px 13px);opacity:.85}
-:root[data-style="i"] .tripcard{position:relative;padding-right:82px;background:var(--surface);border-radius:var(--r)}
-:root[data-style="i"] .tripcard .cover{aspect-ratio:4/3;border-radius:var(--r) 0 0 var(--r)}
-:root[data-style="i"] .tripcard .tc-body{position:static;padding:0;background:none;border:0}
-:root[data-style="i"] .tripcard .tc-body .grow{position:absolute;left:0;right:82px;top:0;bottom:0;align-content:end;padding:40px 14px 12px;color:#fff;border-radius:var(--r) 0 0 var(--r);background:linear-gradient(rgba(15,23,42,0) 18%,rgba(15,23,42,.7) 52%,rgba(15,23,42,.9))}
-:root[data-style="i"] .tripcard h3{font-size:20px;font-weight:900;word-break:keep-all;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-:root[data-style="i"] .tripcard .place{color:#fff;opacity:.9}
-:root[data-style="i"] .tripcard .muted{color:rgba(255,255,255,.82)}
-:root[data-style="i"] .tripcard .tag,:root[data-style="i"] .tripcard .tanktag{background:rgba(255,255,255,.2);color:#fff;backdrop-filter:blur(4px)}
-:root[data-style="i"] .tripcard .stub{position:absolute;top:0;right:0;bottom:0;width:82px;margin:0;padding:0;min-width:0;border-left:2px dashed var(--line);display:grid;align-content:center;justify-items:center;gap:4px}
-:root[data-style="i"] .tripcard .stub::before,:root[data-style="i"] .tripcard .stub::after{display:block;left:-10px;width:18px;height:18px}
-:root[data-style="i"] .tripcard .stub::before{top:-9px}
-:root[data-style="i"] .tripcard .stub::after{bottom:-9px}
-:root[data-style="i"] .tripcard .stub b{font-size:24px;font-weight:900;color:var(--fg);letter-spacing:.04em}
-:root[data-style="i"] .tripcard .stub small{font-size:11px;color:var(--muted);text-align:center}
+/* 旅程卡：照片在上完整露出，下方虛線撕口，只留兩行：名稱／地點・日期（地名不重複放票根） */
+:root[data-style="i"] .tripcard{position:relative;background:var(--surface);border-radius:var(--r)}
+:root[data-style="i"] .tripcard .cover{aspect-ratio:2/1;border-radius:var(--r) var(--r) 0 0}
 :root[data-style="i"] .tripcard .cover .status{right:10px}
+:root[data-style="i"] .tripcard .tc-body{position:relative;flex:1;display:block;padding:9px 14px 11px;background:none;border:0;border-top:2px dashed var(--line);color:var(--fg)}
+:root[data-style="i"] .tripcard .tc-body::before,:root[data-style="i"] .tripcard .tc-body::after{content:"";position:absolute;top:-10px;width:18px;height:18px;border-radius:50%;background:var(--bg)}
+:root[data-style="i"] .tripcard .tc-body::before{left:-9px}
+:root[data-style="i"] .tripcard .tc-body::after{right:-9px}
+:root[data-style="i"] .tripcard .tc-body .grow{grid-template-columns:auto 1fr auto;align-items:center;gap:2px 8px}
+:root[data-style="i"] .tripcard h3{grid-area:1/1/2/3;min-width:0;font-size:17px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:root[data-style="i"] .tripcard .tagrow{grid-area:1/3}
+:root[data-style="i"] .tripcard .grow>.muted{grid-area:2/2/3/4}
+:root[data-style="i"] .tripcard .place{grid-area:2/1;color:var(--warm);opacity:1}
+:root[data-style="i"] .tripcard .muted{color:var(--muted)}
+:root[data-style="i"] .tripcard .tagrow{margin:0;justify-self:end}
+:root[data-style="i"] .tripcard .tag,:root[data-style="i"] .tripcard .tanktag{background:var(--surface2);color:var(--fg);backdrop-filter:none;padding-block:1px}
+/* 類型在篩選就看得到，卡片上不重複；票根地名和上面的地點重複，也拿掉 */
+:root[data-style="i"] .tripcard .grow .tag:not(.near){display:none}
+:root[data-style="i"] .tripcard .tagrow:not(:has(.tanktag,.near)){display:none}
+:root[data-style="i"] .tripcard .stub{display:none}
 
 /* ---------- 新版外框：手機寬度置中，1000px 以上切換電腦版 ---------- */
 .device{position:relative;width:100%;max-width:var(--appw);margin-inline:auto;min-height:100vh;min-height:100dvh;background:var(--bg)}
