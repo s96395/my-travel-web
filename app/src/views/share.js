@@ -7,6 +7,7 @@ import { viewTrip } from '../lib/trips.js';
 import { parseDate, toDateString, daysBetween, monthDay } from '../lib/dates.js';
 import { navHref, MEAL_LABEL } from '../lib/itinerary.js';
 import { sortFlights, sortStays, nights, flightMinutes, durationText } from '../lib/flights.js';
+import { dayEvents, buildDay, hmOf } from '../lib/timeline.js';
 
 // 名稱前的小符號：類別優先，沒有類別就看地點類型（取代原本右側的大圖示）
 const MEAL_EMO = { food: '🍴', sight: '📷', shop: '🛍️', station: '🚉' };
@@ -55,18 +56,25 @@ function row(it, t) {
     ${navBtn(stopNav(it, t))}</li>`;
 }
 
+// 班機、入住退房、出發去機場：和行程頁一樣依時間排進當天（不放「從飯店出發」「回到飯店」，撕線下已寫住哪）
+const EV_EMO = { flight: '✈️', transit: '🚉', in: '🛏️', out: '🛏️', airport: '✈️' };
+const evRow = r => `<li class="ev"><span class="k${r.at !== null && !r.est ? ' tm' : ''}">${r.at !== null && !r.est ? hmOf(r.at) : ''}</span>
+  <span class="t">${EV_EMO[r.kind]} ${esc(r.title)}${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</span></li>`;
+
 // 每天一張票根：左邊直排 DAY，中間是各站，撕線下面寫當晚住哪
 function ticket(data, d) {
   const t = data.trip || {}, date = dateOf(t, d), its = dayStops(data, d);
   const areas = [...new Set(its.map(it => it.area).filter(Boolean))];
   const stay = (data.stays || []).find(s => date && s.checkInDate <= date && date < s.checkOutDate);
   const wd = date ? `（${'日一二三四五六'[parseDate(date).getDay()]}）` : '';
+  const evs = dayEvents(date, { flights: data.flights || [], stays: data.stays || [] }, its).filter(e => e.kind !== 'home');
+  const rows = buildDay(its, evs).map(r => (r.kind === 'item' ? row(r.it, t) : evRow(r)));
   return `<section class="shtk" id="sh-d${d}">
     <div class="main"><div class="band">DAY ${d}</div><div class="body">
       ${date ? `<span class="hd">${md(date)}${wd}</span>` : ''}${areas.length ? `<h2>${esc(areas.join('・\u200b'))}</h2>` : ''}
-      ${its.length ? `<ol class="rows">${its.map(it => row(it, t)).join('')}</ol>` : '<p class="shnone">這天還沒有安排行程</p>'}
+      ${rows.length ? `<ol class="rows">${rows.join('')}</ol>` : '<p class="shnone">這天還沒有安排行程</p>'}
     </div></div>
-    ${stay ? `<div class="shstub">${ICON.bed}<small>今晚住</small><b>${esc(stay.name)}</b></div>` : ''}
+    ${stay ? `<div class="shstub" title="當晚住宿">${ICON.bed}<b>${esc(stay.name)}</b></div>` : ''}
   </section>`;
 }
 
