@@ -973,14 +973,20 @@ function stopNear(t, skip, dir) {
 }
 
 // 退房、入住拖到別的位置：記在住宿資料「排在哪一站後面」，日期不變（要改日期到交通住宿）
+// 從飯店出發、回到飯店：每天位置不同，記在 fromAfter、backAfter 的那一天（id 最後一段是日期）
+const STAY_DROP = { out: ['outAfter', '退房'], in: ['inAfter', '入住'], from: ['fromAfter', '從飯店出發'], back: ['backAfter', '回到飯店'] };
 function dropStay(id, t) {
-  const [, kind, sid] = id.split(':');
-  const label = kind === 'out' ? '退房' : '入住';
+  const [, kind, sid, date] = id.split(':');
+  const [field, label] = STAY_DROP[kind] || [];
+  if (!field) return;
   const src = document.querySelector(`.item[data-iid="${CSS.escape(id)}"]`), dst = t.kind === 'item' && document.querySelector(`.item[data-iid="${CSS.escape(t.id)}"]`);
-  if (!dst || src?.closest('.items') !== dst.closest('.items')) { toast(`${label}只能在當天移動，日期請到交通住宿修改`); return; }
+  if (!dst || src?.closest('.items') !== dst.closest('.items')) { toast(`${label}只能在當天移動${date ? '' : '，日期請到交通住宿修改'}`); return; }
   const after = stopNear(t, id, -1);
   if (after === null) return;
-  updateRecord(S.tripId, 'stays', sid, { [kind === 'out' ? 'outAfter' : 'inAfter']: after }, S.user, S.nickname)
+  const st = allStays(S, curTrip()).find(x => x.id === sid);
+  if (!st) return;
+  const val = date ? { ...(st[field] || {}), [date]: after } : after;
+  updateRecord(S.tripId, 'stays', sid, { [field]: val }, S.user, S.nickname)
     .catch(err => { console.error(err); toast('儲存失敗，請稍後再試'); });
 }
 

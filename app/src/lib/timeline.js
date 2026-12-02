@@ -40,33 +40,36 @@ export function dayEvents(date, { flights = [], transits = [], stays = [] }, ite
   };
   flights.forEach(f => move('flight', f, `${f.from || '?'} → ${f.to || '?'}`, f.flightNo));
   transits.forEach(t => move('transit', t, `${t.from || '?'} → ${t.to || '?'}`, t.number || ''));
-  const stayIn = items.some(it => it.type === 'stay');
+  const checked = items.some(it => /入住|check.?in/i.test(it.title || ''));
   const real = items.filter(it => it.kind !== 'area' && !it.backupOf);
   const firstStay = real[0]?.type === 'stay', lastStay = real.length > 0 && real[real.length - 1].type === 'stay';
   // 退房日當天起飛的班機：退房、出發去機場、班機都排在最後，出發時間＝起飛前 2 小時 30 分再往前抓路上 1 小時
   const fly = ev.find(e => e.kind === 'flight' && e.departs && e.t !== null);
   const leave = stays.some(s => s.checkOutDate === date) && fly && fly.t - AIRPORT_BEFORE - AIRPORT_TRAVEL >= 0 ? fly.t - AIRPORT_BEFORE - AIRPORT_TRAVEL : null;
   if (leave !== null) fly.pos = 'end';
-  // 使用者拖曳過的退房、入住：記在住宿的 outAfter、inAfter（排在哪一站後面，'' 是最前面）；那站不在這天就照預設
+  // 使用者拖曳過的位置：退房、入住記在住宿的 outAfter、inAfter；從飯店出發、回到飯店每天不同，記在 fromAfter、backAfter（以日期分）
+  // 值是排在哪一站後面，'' 是最前面；那站不在這天就照預設
   const spot = a => (a === '' ? { pos: 'start' } : a && items.some(it => it.id === a) ? { pos: 'after', after: a } : null);
   stays.forEach(s => {
     const place = stayPlace(s, spots, stays.length === 1);
-    const drag = k => (s.legacy ? {} : { drag: `ev:${k}:${s.id}` });
+    const drag = k => (s.legacy ? {} : { drag: `ev:${k}:${s.id}${k === 'from' || k === 'back' ? ':' + date : ''}` });
+    const from = () => ({ kind: 'home', id: s.id, ...(spot(s.fromAfter?.[date]) || { pos: 'start' }), ...drag('from'), title: `從 ${s.name} 出發`, place });
+    const back = () => ({ kind: 'home', id: s.id, ...(spot(s.backAfter?.[date]) || { pos: 'end' }), ...drag('back'), title: `回到 ${s.name}`, place });
     if (s.checkOutDate === date) {
       // 退房日：退房排在當天最前面（第一站從飯店算起）；當天要搭機時改成第一站前面「從飯店出發」，退房和出發去機場一起排最後
       const out = !has(text, '退房');
       const at = spot(s.outAfter) || (leave !== null ? { pos: 'end', t: leave, est: true } : { pos: 'start' });
-      if (real.length && !firstStay && s.checkInDate < date && (!out || at.pos !== 'start')) ev.push({ kind: 'home', id: s.id, pos: 'start', title: `從 ${s.name} 出發`, place });
+      if (real.length && !firstStay && s.checkInDate < date && (!out || at.pos !== 'start')) ev.push(from());
       if (out) ev.push({ kind: 'out', id: s.id, ...at, ...drag('out'), title: `退房・${s.name}`, place });
     }
-    // 抵達日：還沒入住就加「入住」；行程裡已經有這間住宿（例如先去寄放行李）就加「回到飯店」
+    // 抵達日：加「入住」（先去飯店寄放行李也一樣，真正入住是晚上回來）；行程裡已經有寫「入住」的站就改成「回到飯店」
     if (s.checkInDate === date && !lastStay) {
-      if (!stayIn && !has(text, s.name)) ev.push({ kind: 'in', id: s.id, ...(spot(s.inAfter) || { pos: 'end' }), ...drag('in'), title: `入住・${s.name}`, place });
-      else if (real.length) ev.push({ kind: 'home', id: s.id, pos: 'end', title: `回到 ${s.name}`, place });
+      if (!checked) ev.push({ kind: 'in', id: s.id, ...(spot(s.inAfter) || { pos: 'end' }), ...drag('in'), title: `入住・${s.name}`, place });
+      else if (real.length) ev.push(back());
     }
     if (real.length && s.checkInDate < date && date < s.checkOutDate) { // 還沒排行程的日子不加
-      if (!firstStay) ev.push({ kind: 'home', id: s.id, pos: 'start', title: `從 ${s.name} 出發`, place });
-      if (!lastStay) ev.push({ kind: 'home', id: s.id, pos: 'end', title: `回到 ${s.name}`, place });
+      if (!firstStay) ev.push(from());
+      if (!lastStay) ev.push(back());
     }
   });
   if (leave !== null) ev.push({ kind: 'airport', id: 'airport:' + fly.id, pos: 'end', t: leave, title: '出發去機場', est: true });
