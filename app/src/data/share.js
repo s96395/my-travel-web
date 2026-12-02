@@ -25,7 +25,8 @@ export function buildShare({ trip, items, flights, stays, cover, showNotes }) {
     trip: pick(trip, ['title', 'startDate', 'endDate', 'country', 'city', 'tripType']),
     cover: cover ? pick(cover, ['src', 'x', 'y', 'z', 'style']) : null,
     items: shown.map(it => ({
-      ...pick(it, ['day', 'order', 'kind', 'title', 'area', 'type', 'meal', 'timeText', 'placeId']),
+      // id：退房、入住拖曳過的位置記的是排在哪一站後面，分享頁要對得上
+      ...pick(it, ['id', 'day', 'order', 'kind', 'title', 'area', 'type', 'meal', 'timeText', 'placeId']),
       ...(it.priority === 'must' ? { must: true } : {}),
       // 有訂位的時間才顯示（同行程頁）
       ...(it.time && it.book === 'done' ? { time: it.time } : {}),
@@ -34,7 +35,8 @@ export function buildShare({ trip, items, flights, stays, cover, showNotes }) {
       ...(showNotes ? pick(it, ['note', 'tip']) : {}),
     })),
     flights: flights.map(f => pick(f, ['leg', 'airline', 'flightNo', 'from', 'fromCity', 'fromTerminal', 'fromTz', 'dep', 'to', 'toCity', 'toTerminal', 'toTz', 'arr'])),
-    stays: stays.map(s => pick(s, ['name', 'checkInDate', 'checkOutDate', 'gid'])),
+    // outAfter、inAfter：退房、入住拖曳過的位置（'' 是當天最前面，要保留）
+    stays: stays.map(s => ({ ...pick(s, ['name', 'checkInDate', 'checkOutDate', 'gid']), ...Object.fromEntries(['outAfter', 'inAfter'].filter(k => typeof s[k] === 'string').map(k => [k, s[k]])) })),
   };
 }
 
