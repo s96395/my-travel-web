@@ -101,15 +101,19 @@ test('粗估交通時間', () => {
   assert.equal(roughMin({ lat: 35, lng: 129 }, { lat: 35.09, lng: 129 }), 50); // 約 10 公里搭車：15＋30 分，進位到 50
 });
 
-test('抵達日加回到飯店；退房日從飯店出發，退房、出發去機場、班機排最後', () => {
+test('抵達日先去飯店寄放行李，晚上入住；退房日從飯店出發，退房、出發去機場、班機排最後', () => {
   const data = {
     flights: [{ id: 'f2', flightNo: 'BR169', from: 'PUS', to: 'TPE', dep: '2026-11-24 14:00', arr: '2026-11-24 15:40' }],
     stays: [{ id: 's', name: 'Lavi', checkInDate: '2026-11-20', checkOutDate: '2026-11-24' }],
   };
-  // 抵達日先去飯店寄放行李：最後加「回到 Lavi」
+  // 抵達日先去飯店寄放行李：最後還是加「入住・Lavi」
   const d1 = dayEvents('2026-11-20', data, [it('Lavi 寄放行李', { type: 'stay' }), it('A')]);
-  assert.deepEqual(d1.map(e => e.kind + ':' + e.pos), ['home:end']);
-  assert.equal(d1[0].title, '回到 Lavi');
+  assert.deepEqual(d1.map(e => e.kind + ':' + e.pos), ['in:end']);
+  assert.equal(d1[0].title, '入住・Lavi');
+  // 行程裡已經有寫「入住」的站：最後改成「回到 Lavi」
+  const d0 = dayEvents('2026-11-20', data, [it('Lavi 入住', { type: 'stay' }), it('A')]);
+  assert.deepEqual(d0.map(e => e.kind + ':' + e.pos), ['home:end']);
+  assert.equal(d0[0].title, '回到 Lavi');
   // 退房日：從飯店出發在最前，退房、出發去機場（14:00 − 2.5 小時 − 1 小時＝10:30）、班機在最後
   const ev = dayEvents('2026-11-24', data, [it('A'), it('B')]);
   const rows = buildDay([it('A', { time: '08:00' }), it('B')], ev);
@@ -139,7 +143,7 @@ test('拖曳過的退房、入住排在指定那站後面；那站不在這天�
   ] };
   const its = [it('A'), it('B')];
   const ev = dayEvents('2026-12-07', data, its);
-  assert.deepEqual(ev.filter(e => e.drag).map(e => e.drag), ['ev:out:a', 'ev:in:b']);
+  assert.deepEqual(ev.filter(e => e.drag).map(e => e.drag), ['ev:from:a:2026-12-07', 'ev:out:a', 'ev:in:b']);
   const rows = buildDay(its, ev);
   assert.deepEqual(rows.map(r => r.kind === 'item' ? r.it.title : r.title), ['從 小倉飯店 出發', '入住・博多飯店', 'A', '退房・小倉飯店', 'B']);
   assert.equal(rows[3].at, null);
@@ -148,6 +152,28 @@ test('拖曳過的退房、入住排在指定那站後面；那站不在這天�
   assert.deepEqual(moved.map(r => r.kind === 'item' ? r.it.title : r.kind), ['out', 'in', 'C']);
   // 舊版住宿不能拖
   assert.equal(dayEvents('2026-12-07', { stays: [{ ...data.stays[0], legacy: 'hotel' }] }, its)[0].drag, undefined);
+});
+
+test('抵達日下飛機後先入住，最後回到飯店', () => {
+  const data = {
+    flights: [{ id: 'f', flightNo: 'JX310', from: 'RMQ', to: 'PUS', dep: '2026-11-21 08:00', arr: '2026-11-21 11:15' }],
+    stays: [{ id: 's', name: 'Lavi', checkInDate: '2026-11-21', checkOutDate: '2026-11-24' }],
+  };
+  const its = [it('Lavi 寄放行李', { type: 'stay' }), it('A')];
+  const rows = buildDay(its, dayEvents('2026-11-21', data, its));
+  assert.deepEqual(rows.map(r => r.kind === 'item' ? r.it.title : r.title), ['RMQ → PUS', '入住・Lavi', 'Lavi 寄放行李', 'A', '回到 Lavi']);
+});
+
+test('從飯店出發、回到飯店每天各自記拖曳位置', () => {
+  const data = { stays: [{ id: 's', name: '海雲台飯店', checkInDate: '2026-11-20', checkOutDate: '2026-11-23',
+    fromAfter: { '2026-11-21': 'A' }, backAfter: { '2026-11-21': '' } }] };
+  const its = [it('A'), it('B')];
+  const rows = buildDay(its, dayEvents('2026-11-21', data, its));
+  assert.deepEqual(rows.map(r => r.kind === 'item' ? r.it.title : r.title), ['回到 海雲台飯店', 'A', '從 海雲台飯店 出發', 'B']);
+  assert.deepEqual(rows.filter(r => r.drag).map(r => r.drag), ['ev:back:s:2026-11-21', 'ev:from:s:2026-11-21']);
+  // 別天沒拖過：照預設頭尾
+  const d2 = buildDay(its, dayEvents('2026-11-22', data, its));
+  assert.deepEqual(d2.map(r => r.kind === 'item' ? r.it.title : r.title), ['從 海雲台飯店 出發', 'A', 'B', '回到 海雲台飯店']);
 });
 
 test('有空再去的站顯示大約時間，但不把後面的站往後推', () => {

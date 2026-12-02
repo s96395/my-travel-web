@@ -265,6 +265,13 @@ function legHtml(r) {
 }
 const nowMin = () => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); };
 
+// 這天住哪間：當晚住的優先，退房那天就是要退的那間
+export const hotelOf = (S, trip, d) => {
+  const date = dayIso(trip, d);
+  const ss = date ? allStays(S, trip).filter(s => s.name && s.checkInDate <= date && date <= s.checkOutDate) : [];
+  return ss.find(s => date < s.checkOutDate) || ss[0] || null;
+};
+
 function dayItems(S, trip, d) {
   const its = itemsOfDay(S.items, d), date = dayIso(trip, d);
   const rows = d ? buildDay(its, evOf(S, trip, date, its), S.legs) : its.map(it => ({ kind: 'item', it, at: null }));
@@ -276,9 +283,11 @@ function dayItems(S, trip, d) {
   const far = farOf(S), pinNo = sideMap(S) ? new Map(pinsOf(its).filter(it => !far.has(it.id)).map((it, i) => [it.id, i + 1])) : new Map();
   rows.forEach(r => { if (r.kind === 'item') r.pin = pinNo.get(r.it.id) || 0; });
   const html = rows.map((r, k) => (k === now ? nowLine : '') + (r.kind === 'item' ? legHtml(r) + itemHtml(r.it, S, trip, r) : eventHtml(r))).join('');
+  // 這天有住宿：可以加一站「回飯店」（例如中午回去休息），同一天可以加好幾筆
+  const back = d && !S.offline && hotelOf(S, trip, d) ? `<button type="button" class="linkbtn" data-act="backHotel" data-d="${d}" style="display:flex;align-items:center;gap:6px;margin:6px 0 0 4px">${ICON.bed}加一站「回飯店」</button>` : '';
   return `<div class="items">
     ${html ? html + (now === rows.length ? nowLine : '') : none}
-  </div>${d ? '' : moveToWish(S)}`;
+  </div>${back}${d ? '' : moveToWish(S)}`;
 }
 
 // 天數標題下面那行：日期、幾個地方、那天記了多少錢；出發前在第 1 天提醒還有幾件待辦
@@ -355,11 +364,12 @@ function wishPanel(S, trip, d) {
 // 「加入」都先跳出「要加在哪一天」，選好天數自動放在最順路的位置
 const addTo = (S, trip, d, off, attrs, text) => `<span class="addto"><button type="button" ${attrs} ${off}>${ICON.plus}${text}</button></span>`;
 
-// 要加在哪一天：最順路的那天排第一個並標出來；kind 'place' 是地圖上搜到的點，可以改加入收藏
+// 要加在哪一天：天數固定照第 1 天到第 N 天排（照位置點比較不會加錯天），最順路的那天只加標籤；kind 'place' 是地圖上搜到的點，可以改加入收藏
 // 單一地點（place、wish、moved）先選天、看會排在哪裡（可以改），按「加入」才寫入；區域卡片點了天數就直接加
 export function daySheet(S, trip, p, kind) {
   // 有 Google 連結的地點只看連結判斷「已經排了」，同名的不同分店才加得進同一天
-  const rows = rankDays(S.items, dayList(S, trip).filter(Boolean), p.url ? { ...p, title: '' } : p);
+  // 回飯店：同一天可以有好幾筆，不算「已經排了」
+  const rows = rankDays(S.items, dayList(S, trip).filter(Boolean), p.url || p.stay ? { ...p, title: '' } : p).sort((a, b) => a.day - b.day);
   // 位置可能抓錯的收藏：距離算出來沒有意義，不標最順路和幾公里
   const bad = kind === 'wish' && oddOf(S).has(p.id);
   const two = kind !== 'area';
@@ -380,7 +390,7 @@ export function daySheet(S, trip, p, kind) {
     <div class="daypick">${rows.map(r => `<button type="button" class="dayopt${cls(r)}" data-act="${two ? 'dayChoose' : 'dayPick'}" data-d="${r.day}" ${r.has ? 'disabled' : ''} ${two ? `aria-pressed="${r.day === sel}"` : ''}>
       <span class="grow"><b>第 ${r.day} 天${dayDate(trip, r.day) ? `　${dayDate(trip, r.day)}` : ''}</b><small class="muted">${esc(sub(r))}</small></span>${tag(r)}</button>`).join('')}</div>
     ${two && sel ? `<div style="position:sticky;bottom:0;display:grid;gap:8px;background:var(--surface);padding-top:4px">${spotPick(S, p, sel, kind === 'moved' ? p.id : '', bad)}<button type="button" class="btn primary" data-act="dayPick" data-d="${sel}">${verb}第 ${sel} 天</button></div>` : ''}
-    ${kind === 'place' ? '<button type="button" class="linkbtn" data-act="pickWish">改加入收藏</button>' : kind === 'moved' ? '<button type="button" class="linkbtn" data-act="addedUndo">不加了（復原）</button>' : '<button type="button" class="linkbtn" data-act="close">先不排，留在收藏</button>'}`);
+    ${kind === 'place' && p.stay ? '<button type="button" class="linkbtn" data-act="close">取消</button>' : kind === 'place' ? '<button type="button" class="linkbtn" data-act="pickWish">改加入收藏</button>' : kind === 'moved' ? '<button type="button" class="linkbtn" data-act="addedUndo">不加了（復原）</button>' : '<button type="button" class="linkbtn" data-act="close">先不排，留在收藏</button>'}`);
 }
 // 會排在哪裡：預設最順路的位置，可以改成這天任何一站後面；選項的值是「排在哪一站前面」（空的是最後面）
 function spotPick(S, p, day, self, bad) {

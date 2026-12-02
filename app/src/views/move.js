@@ -218,7 +218,8 @@ export function readFlightForm() {
   document.querySelectorAll('#layer .input.err').forEach(i => i.classList.remove('err'));
   const bad = badTime();
   if (bad) return bad;
-  const need = ['flightNo', 'from', 'to', 'dep', 'arr'].filter(k => !f[k]);
+  // 航班編號可以不填（回顧舊旅程補登時常常查不到），機場和時間要填
+  const need = ['from', 'to', 'dep', 'arr'].filter(k => !f[k]);
   if (need.length) { need.forEach(k => $(`#ff-${k}`).classList.add('err')); return { error: '請把紅框的欄位填好' }; }
   if (!flightMinutes(f)) { $('#ff-arr').classList.add('err'); return { error: '抵達時間早於起飛時間，請檢查' }; }
   return { data: f };
