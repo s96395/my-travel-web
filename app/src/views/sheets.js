@@ -1,5 +1,5 @@
 // 底部彈出的選單與表單：帳號、加到主畫面、新增與編輯旅程、後台
-import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase.js';
 import { esc, openSheet, $ } from '../ui/dom.js';
 import { TRIP_TYPES, TRIP_STATUSES, TYPE_ICON } from '../lib/trips.js';
@@ -137,15 +137,6 @@ export async function isAdminOf(uid) {
   try { const r = await getDoc(doc(db, 'roles', uid)); return r.exists() && r.data().role === 'admin'; } catch { return false; }
 }
 
-// 功能開關在 settings/features（登入就能讀，只有管理者能寫）；liveOff＝暫停即時景點資訊、照片、附近營業中
-// 讀不到時當成都沒暫停，不影響使用
-export async function loadFeatures() {
-  try { const r = await getDoc(doc(db, 'settings', 'features')); return { liveOff: !!r.data()?.liveOff }; } catch { return { liveOff: false }; }
-}
-export function saveFeatures(patch, uid) {
-  return setDoc(doc(db, 'settings', 'features'), { ...patch, updatedAt: serverTimestamp(), updatedBy: uid }, { merge: true });
-}
-
 // 後台數字由伺服器端 api/admin-stats 去查，這裡只顯示
 export async function loadAdminStats() {
   const token = await auth.currentUser.getIdToken();
@@ -183,17 +174,8 @@ function usageBlock(title, data) {
   return `<h3 style="margin:8px 0 0">${title}</h3>${(data?.rows || []).map(usageRow).join('')}`;
 }
 
-// 暫停高成本查詢：營業時間、評分、照片、附近營業中都是 Google 最貴的一級，額度快用完時可以先關掉
-function featBlock(f) {
-  const off = !!f?.liveOff;
-  return `<h3 style="margin:8px 0 0">暫停高成本查詢</h3>
-    <div class="row" style="justify-content:space-between;gap:8px"><span>即時景點資訊、照片、附近營業中</span>
-      <button type="button" class="chip" data-act="featLive" aria-pressed="${off}">${off ? '已暫停（按一下恢復）' : '使用中（按一下暫停）'}</button></div>
-    <p class="small muted" style="margin:0">暫停後，使用者按這些按鈕只會看到提示；搜尋地點、加入行程、導航、記帳照常可用。這是網站畫面上的開關，已經打開網站的人最晚 10 分鐘後生效，不能取代 Google Cloud 的配額設定。</p>`;
-}
-
-// st：null＝讀取中；{ error }＝失敗；其他＝api 回傳的資料；f：功能開關
-export function adminSheet(st, f) {
+// st：null＝讀取中；{ error }＝失敗；其他＝api 回傳的資料
+export function adminSheet(st) {
   let body;
   if (!st) body = '<p class="muted">讀取中…</p>';
   else if (st.error) body = `<p class="err-text">${errText(st.error)}</p>`;
@@ -207,6 +189,6 @@ export function adminSheet(st, f) {
       ${usageBlock('Firebase（今天）', st.firestore)}
       <p class="small muted" style="margin:0">「有用」是指登入或開著網站。用量以美國太平洋時間換日、換月（台灣下午 3、4 點），大約延遲幾分鐘。免費次數依最低級估算，實際以 Google Cloud 帳單為準。</p>`;
   }
-  openSheet(`${head('後台')}${featBlock(f)}${body}
+  openSheet(`${head('後台')}${body}
     <button type="button" class="btn" data-act="admin" ${!st ? 'disabled' : ''}>重新整理</button>`);
 }
