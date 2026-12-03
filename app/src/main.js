@@ -1342,8 +1342,10 @@ const actions = {
     if (S.live?.id !== id) return;
     S.live = { ...S.live, st: d ? 'ok' : 'miss', d }; render();
     // 沒有地點代碼的站，這次用名稱找到（離座標 500 公尺內）就補存代碼，下次直接用代碼查；只補空的，不覆蓋
-    const tid = S.tripId;
-    if (d?.placeId && !it.placeId) updateItem(tid, id, { placeId: d.placeId }, S.user, S.nickname).catch(console.error);
+    // 查詢期間這一站可能被改過（自己或旅伴改了名稱、位置、選了別的地點）：用最新的資料再對一次，一樣才補
+    const now = findItem(id);
+    const same = now && !now.placeId && now.title === it.title && now.lat === it.lat && now.lng === it.lng;
+    if (d?.placeId && same) updateItem(S.tripId, id, { placeId: d.placeId }, S.user, S.nickname).catch(console.error);
   },
   // 照片：按了才放圖片（圖片載入時 Google 才算照片費用）
   livePhoto() { if (S.live?.d?.photo) { S.live = { ...S.live, photo: true }; render(); } },
