@@ -302,6 +302,15 @@ function fillAreas() {
   }
 }
 
+// Google 回額度用完時（map.js 發 gquota）提示一次，1 分鐘內不重複
+let quotaAt = 0, quotaHit = 0;
+window.addEventListener('gquota', () => {
+  quotaHit = Date.now();
+  if (Date.now() - quotaAt < 60000) return;
+  quotaAt = Date.now();
+  toast('Google 地點查詢暫時達到使用上限，請稍後再試。行程、記帳和自己輸入地點都照常可以用。');
+});
+
 // 附近模式：按「查營業中」時，才查這個區域裡還沒逛過、有座標的地點現在有沒有營業；不會自動定時重查
 // 同一區 2 分鐘內不重查；查詢時間記在 S.hoursAt（「旅程|區域」→ 時間，不同旅程的同名區域分開算），畫面上顯示最近一次查詢時間；S.hoursBusy 是正在查的「旅程|區域」
 let hoursOff = false;
@@ -313,14 +322,16 @@ async function fetchHours(area) {
   const todo = S.wishDocs.filter(p => p.area === area && !p.visited && Number.isFinite(p.lat) && Number.isFinite(p.lng));
   if (!todo.length) return;
   S.hoursBusy = k; render();
+  const t0 = Date.now();
   try {
     const m = await import('./ui/map.js');
     for (const p of todo) {
       const v = await m.openNow(p);
+      if (quotaHit >= t0) break; // 額度用完：後面的也查不到，先停；不記查詢時間，之後可以再按
       if (v === 'off') { hoursOff = true; toast('Google 地點服務目前無法使用，查不到營業狀態'); break; }
       S.hours.set(p.id, v);
     }
-    if (!hoursOff) S.hoursAt[k] = Date.now();
+    if (!hoursOff && quotaHit < t0) S.hoursAt[k] = Date.now();
   } catch (err) { console.error(err); } finally { S.hoursBusy = ''; }
   render();
 }
