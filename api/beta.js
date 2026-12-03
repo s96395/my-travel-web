@@ -4,7 +4,7 @@
 //   access/{uid}          試用資格：status active／suspended、source invite／legacy、codeId、joinedAt
 //   inviteCodes/{雜湊}    邀請碼：只存雜湊不存原文；status active／off、maxUses、uses、expiresAt（毫秒，0＝不過期）、note
 //   settings/beta         cap：邀請制人數上限（沒設定時 30）；只算 source=invite、status=active 的人
-//   betaAttempts/{uid}    兌換失敗次數：每個帳號 1 小時內最多錯 5 次，防止亂猜
+//   betaAttempts/{uid}    兌換嘗試次數：每個帳號 1 小時內最多試 5 次（成功就清掉），防止亂猜
 // 檢查邀請碼、人數上限、寫入資格和次數放在同一個交易裡：兩個人同時兌換最後一個名額，只會有一個成功
 // 環境變數：GEO_SA 服務帳戶 JSON（Cloud Datastore 使用者），跟後台、座標清理共用
 const crypto = require('node:crypto');
@@ -125,11 +125,30 @@ async function redeem(db, uid, id, now) {
   }
 }
 
+// 先在交易裡記一次嘗試再兌換：同一個帳號同時送很多次，也只有前 5 次能進來（不會大家都讀到舊的次數）
+// 兌換成功就把次數清掉；名額滿、資格暫停也算一次，避免一直重試
+async function reserve(db, uid, now) {
+  for (let i = 0; ; i++) {
+    const tx = await db.begin();
+    try {
+      const [att] = await db.read([`betaAttempts/${uid}`], tx);
+      const fails = failsNow(att, now);
+      if (fails >= MAX_FAILS) { await db.rollback(tx); return false; }
+      await db.commit([{ update: { name: db.name(`betaAttempts/${uid}`), fields: toFields(fails ? { n: fails + 1, since: att.since } : { n: 1, since: now }) } }], tx);
+      return true;
+    } catch (err) {
+      await db.rollback(tx);
+      if (i < 8 && /ABORTED/.test(err.status || '')) { await new Promise(ok => setTimeout(ok, 50 + Math.random() * 150)); continue; }
+      throw err;
+    }
+  }
+}
+
 const MSG = {
   'bad-code': '邀請碼不正確，或已經用完、過期。',
   full: '這一輪試用的名額已經滿了。',
   suspended: '你的試用資格已暫停，請聯絡管理者。',
-  'too-many': '輸入錯太多次，請 1 小時後再試。',
+  'too-many': '嘗試太多次，請 1 小時後再試。',
 };
 
 module.exports = async function handler(req, res) {
@@ -144,16 +163,12 @@ module.exports = async function handler(req, res) {
     if (!uid) return res.status(401).json({ error: 'unauthorized' });
     const db = api(sa.project_id, await accessToken(sa));
     const now = Date.now();
-    const [att] = await db.read([`betaAttempts/${uid}`]);
-    const fails = failsNow(att, now);
-    if (fails >= MAX_FAILS) return res.status(429).json({ error: 'too-many', message: MSG['too-many'] });
+    if (!(await reserve(db, uid, now))) return res.status(429).json({ error: 'too-many', message: MSG['too-many'] });
     const code = normCode(typeof req.body === 'string' ? JSON.parse(req.body || '{}').code : req.body?.code);
     const r = code ? await redeem(db, uid, codeId(code), now) : { error: 'bad-code' };
-    if (r.ok) return res.status(200).json({ ok: true, already: !!r.already });
-    // 邀請碼錯才算一次失敗；名額滿、資格暫停不算
-    if (r.error === 'bad-code') {
-      const next = fails ? { n: fails + 1, since: att.since } : { n: 1, since: now };
-      await db.commit([{ update: { name: db.name(`betaAttempts/${uid}`), fields: toFields(next) } }]);
+    if (r.ok) {
+      await db.commit([{ delete: db.name(`betaAttempts/${uid}`) }]).catch(() => {});
+      return res.status(200).json({ ok: true, already: !!r.already });
     }
     return res.status(r.error === 'full' ? 409 : r.error === 'suspended' ? 403 : 400).json({ error: r.error, message: MSG[r.error] });
   } catch (err) {
@@ -167,3 +182,4 @@ module.exports.failsNow = failsNow;
 module.exports.decide = decide;
 module.exports.api = api;
 module.exports.redeem = redeem;
+module.exports.reserve = reserve;
