@@ -113,11 +113,11 @@ function itemHtml(it, S, trip, r = {}) {
     ${open ? liveBox(S, it) : ''}
   </div>`;
 }
-// 展開的那一站：完整備註、Google 即時資訊（每次打開時查，不存），最下面「編輯」「刪除」
+// 展開的那一站：完整備註、「查看即時景點資訊」（按了才查 Google，不存），最下面「編輯」「刪除」
 // 刪除＝從這天拿掉、移回收藏，之後還能再加回來
 const ROW = 'display:flex;gap:6px;align-items:baseline;margin:0;font-size:13px;color:var(--fg)';
 function liveBox(S, it) {
-  const L = S.live?.id === it.id ? S.live : { st: 'load' }, d = L.d || {}, id = esc(it.id);
+  const L = S.live?.id === it.id ? S.live : { st: 'none' }, d = L.d || {}, id = esc(it.id);
   const note = [it.tip, noteOf(it)].filter(Boolean).join('\n');
   const addr = d.addr || (it.address && !isMapLink(it.address) ? it.address : '');
   const rate = Number.isFinite(d.rating) ? `★ ${d.rating.toFixed(1)}${d.ratingN ? `<span class="muted">（${d.ratingN.toLocaleString()} 則評論）</span>` : ''}` : '';
@@ -126,12 +126,14 @@ function liveBox(S, it) {
   const google = L.st === 'ok' && (info.length || d.photo);
   return `<div class="ilive" style="flex-basis:100%;display:grid;gap:10px;margin-top:4px;padding-top:10px;border-top:1px solid var(--line)">
     ${note && note !== lineOf(it) ? `<p style="${ROW};white-space:pre-line;display:block">${esc(note)}</p>` : ''}
+    ${L.st === 'idle' ? `<button type="button" class="btn sm" data-act="itemLive" data-id="${id}" style="justify-self:start">查看即時景點資訊</button>` : ''}
     ${L.st === 'load' ? '<p class="small muted" style="margin:0">正在讀取 Google 資訊…</p>' : ''}
+    ${L.st === 'miss' ? '<p class="small muted" style="margin:0">Google 上查不到這個地點的即時資訊。</p>' : ''}
     ${google || (L.st !== 'load' && addr) ? `<div style="display:flex;gap:12px;align-items:flex-start">
-      ${d.photo ? `<img src="${esc(d.photo)}" alt="" onerror="this.remove()" style="width:76px;height:76px;object-fit:cover;border-radius:10px;flex:none">` : ''}
-      <div style="display:grid;gap:4px;min-width:0">${info.map(x => `<p style="${ROW};overflow-wrap:anywhere">${x}</p>`).join('')}</div>
+      ${d.photo && L.photo ? `<img src="${esc(d.photo)}" alt="" onerror="this.remove()" style="width:76px;height:76px;object-fit:cover;border-radius:10px;flex:none">` : ''}
+      <div style="display:grid;gap:4px;min-width:0">${info.map(x => `<p style="${ROW};overflow-wrap:anywhere">${x}</p>`).join('')}${d.photo && !L.photo ? `<p style="${ROW}"><button type="button" class="linkbtn" data-act="livePhoto">看照片</button></p>` : ''}</div>
     </div>` : ''}
-    ${google ? `<p class="small muted" style="margin:0">資料來源：Google 地圖${d.photoBy ? `・照片：${esc(d.photoBy)}` : ''}</p>` : ''}
+    ${google ? `<p class="small muted" style="margin:0">資料來源：Google 地圖${d.photoBy && L.photo ? `・照片：${esc(d.photoBy)}` : ''}</p>` : ''}
     <div class="row"><button type="button" class="btn sm grow" data-act="editItem" data-id="${id}">編輯</button>${L.canDel ? `<button type="button" class="btn sm grow" data-act="backToWish" data-id="${id}">刪除</button>` : ''}</div>
     ${L.canDel ? '<p class="small muted" style="margin:0">刪除會移回收藏，之後還能再加回來。</p>' : ''}
   </div>`;
@@ -592,10 +594,12 @@ function infoCard(S, trip, d, mini = false) {
   const local = Number.isFinite(p.off) ? new Date(Date.now() + p.off * 60000).getUTCDay() : new Date().getDay();
   const today = p.hours?.[(local + 6) % 7];
   const rate = Number.isFinite(p.rating) ? `★ ${p.rating.toFixed(1)}${p.ratingN ? `（${p.ratingN.toLocaleString()} 則評論）` : ''}` : '';
-  return wrap(['Google 地點', ITEM_LABEL[p.type] || ''], `${p.photo ? `<img src="${esc(p.photo)}" alt="" onerror="this.remove()" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:12px;display:block;flex:none">` : ''}
+  return wrap(['Google 地點', ITEM_LABEL[p.type] || ''], `${p.photo && p.showPhoto ? `<img src="${esc(p.photo)}" alt="" onerror="this.remove()" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:12px;display:block;flex:none">` : ''}
     <h3 style="margin:0;flex:none">${esc(p.title)}</h3>
     ${p.where ? `<p class="small muted" style="margin:-6px 0 0;flex:none">${esc(p.where)}</p>` : ''}
-    ${p.more ? '' : '<p class="small muted" style="margin:0">正在讀取評分與營業時間…</p>'}
+    ${p.loading && !p.more ? '<p class="small muted" style="margin:0">正在讀取 Google 資訊…</p>' : ''}
+    ${p.pid && !p.more && !p.loading ? '<button type="button" class="btn sm" data-act="cardLive" style="align-self:flex-start;flex:none">查看即時景點資訊</button>' : ''}
+    ${p.photo && !p.showPhoto ? '<button type="button" class="linkbtn" data-act="cardPhoto" style="align-self:flex-start;flex:none">看照片</button>' : ''}
     <div class="row"><button type="button" class="btn primary grow" data-act="cardPlace" data-k="placePick" style="white-space:nowrap">${ICON.plus}加入第 ${pd} 天 ▾</button><button type="button" class="btn grow" data-act="cardPlace" data-k="placeWish">加入收藏</button></div>
     ${cardLinks([extLink(navTo(p, trip.country), '導航'), drvLink('place', '', 'linkbtn', ICON.car), inKorea(p, trip.country) ? '' : extLink(p.url, '在 Google 地圖開啟'), p.phone ? `<a class="linkbtn" href="tel:${esc(p.phone.replace(/[^\d+]/g, ''))}">電話</a>` : '', extLink(p.web, '網站')])}
     ${facts([['地址', esc(p.addr || '')], ['評分', rate], ['營業', [OPEN_TAG[p.open] || '', esc(today || '')].filter(Boolean).join(' ')], ['電話', esc(p.phone || '')]])}`);

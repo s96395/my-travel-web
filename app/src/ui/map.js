@@ -74,7 +74,8 @@ function showPlace(p, stay) {
   temp ??= new g.Marker({ zIndex: 3 });
   temp.setOptions({ map, position: { lat: p.lat, lng: p.lng }, title: p.title });
   if (!stay) { map.panTo(temp.getPosition()); if (map.getZoom() < 15) map.setZoom(15); }
-  if (cardOn) { info.close(); pick(''); cardFn({ kind: 'place', p }); placeMore(p); return; }
+  // 評分、營業時間、照片是最貴的一級，等使用者在資訊卡按「查看即時景點資訊」才查（cardMore）
+  if (cardOn) { info.close(); pick(''); cardFn({ kind: 'place', p }); return; }
   const head = document.createElement('b');
   head.className = 'mpophead';
   head.textContent = p.title;
@@ -129,10 +130,13 @@ async function goDest(tid, text, city) {
   if (city || !v.b) { map.setCenter({ lat: v.lat, lng: v.lng }); map.setZoom(city ? 12 : 7); } else map.fitBounds(v.b, 0);
 }
 
-// Google 地點的評分、營業時間、照片、電話、網站：開資訊卡時才查（每點一次查一次）
+// Google 地點的評分、營業時間、照片、電話、網站：在資訊卡按「查看即時景點資訊」才查（地點詳細資料 Enterprise）
+// 照片欄位只拿到照片代碼，不另外收費；照片要等使用者按「看照片」、圖片真的載入時才算一次照片費用
+export function cardMore(p) { return placeMore(p); }
 const MORE_FIELDS = ['rating', 'userRatingCount', 'regularOpeningHours', 'utcOffsetMinutes', 'photos', 'nationalPhoneNumber', 'websiteURI'];
 async function placeMore(p) {
   if (!p.pid) { cardFn?.({ kind: 'place', p: { ...p, more: true } }); return; }
+  cardFn?.({ kind: 'place', p: { ...p, loading: true } });
   try {
     const { Place } = await window.google.maps.importLibrary('places');
     const pl = new Place({ id: p.pid, requestedLanguage: 'zh-TW' });
@@ -776,8 +780,9 @@ export async function openNow(p) {
   }
 }
 
-// 時間軸點開一站時，即時查 Google 的照片、地址、評分、電話、網站、今天營業時間；只在畫面上顯示，不存
-// 有地點代碼就用代碼查；沒有就用名稱在座標附近找（找到的離座標超過 500 公尺就不算）。查不到回傳 null
+// 時間軸點開一站、按「查看即時景點資訊」時，查 Google 的照片、地址、評分、電話、網站、今天營業時間；只在畫面上顯示，不存
+// 有地點代碼就用代碼查（地點詳細資料 Enterprise）；沒有就先用名稱在座標附近找代碼（只拿代碼的文字搜尋，不收費），
+// 再用代碼查，找到的離座標超過 500 公尺就不算。查不到回傳 null；回傳的 placeId 讓畫面補存沒有代碼的站
 const LIVE_FIELDS = ['formattedAddress', 'rating', 'userRatingCount', 'regularOpeningHours', 'currentOpeningHours', 'utcOffsetMinutes', 'photos', 'nationalPhoneNumber', 'websiteURI', 'businessStatus'];
 export async function placeLive(p) {
   await loadApi();
@@ -787,14 +792,19 @@ export async function placeLive(p) {
     pl = new Place({ id: p.placeId, requestedLanguage: 'zh-TW' });
     await pl.fetchFields({ fields: LIVE_FIELDS });
   } else {
-    const { places } = await Place.searchByText({ textQuery: p.title, fields: [...LIVE_FIELDS, 'location'], locationBias: { center: { lat: p.lat, lng: p.lng }, radius: 300 }, maxResultCount: 1, language: 'zh-TW' });
-    const loc = places?.[0]?.location;
-    if (loc && distanceKm(p, { lat: loc.lat(), lng: loc.lng() }) <= 0.5) pl = places[0];
+    const id = await firstId({ textQuery: p.title, locationBias: { center: { lat: p.lat, lng: p.lng }, radius: 300 } });
+    if (id) {
+      const x = new Place({ id, requestedLanguage: 'zh-TW' });
+      await x.fetchFields({ fields: [...LIVE_FIELDS, 'location'] });
+      const loc = x.location;
+      if (loc && distanceKm(p, { lat: loc.lat(), lng: loc.lng() }) <= 0.5) pl = x;
+    }
   }
   if (!pl) return null;
   const hours = pl.currentOpeningHours?.periods?.length ? pl.currentOpeningHours : pl.regularOpeningHours;
   const ph = pl.photos?.[0];
   return {
+    placeId: pl.id || '',
     addr: pl.formattedAddress || '',
     rating: pl.rating ?? null, ratingN: pl.userRatingCount || 0,
     phone: pl.nationalPhoneNumber || '', web: pl.websiteURI || '',
