@@ -97,3 +97,30 @@ test('pickAreaName 挑全中文、最短的地名', () => {
   assert.equal(pickAreaName(['廣安站', '廣安里 M 無人機燈光秀', '廣安海邊公園']), '廣安');
   assert.equal(pickAreaName(['Jungdong', '장산역13번출구']), '');
 });
+
+test('用名稱和地點代碼組 Google 地圖連結，網站認得是地圖連結', async () => {
+  const { placeUrl } = await import('../src/lib/places.js');
+  const { isMapLink } = await import('../src/lib/itinerary.js');
+  const u = new URL(placeUrl('海雲臺 海水浴場', 'ChIJabc123'));
+  assert.equal(u.origin + u.pathname, 'https://www.google.com/maps/search/');
+  assert.equal(u.searchParams.get('api'), '1');
+  assert.equal(u.searchParams.get('query'), '海雲臺 海水浴場');
+  assert.equal(u.searchParams.get('query_place_id'), 'ChIJabc123');
+  assert.ok(isMapLink(u.href));
+  // 沒有名稱時用代碼當查詢文字，連結仍然有效
+  assert.equal(new URL(placeUrl('', 'ChIJx')).searchParams.get('query'), 'ChIJx');
+});
+
+test('住宿位置暫存：25 天內沿用、查不到隔 1 天再查、過期要重查', async () => {
+  const { stayCached, pruneStayCache, STAY_KEEP_MS, STAY_MISS_MS } = await import('../src/lib/places.js');
+  const now = 1_800_000_000_000, xy = { lat: 35.1, lng: 129.1, placeId: 'ChIJx', geoSrc: 'auto' };
+  assert.deepEqual(stayCached({ xy, at: now - 1000 }, now), xy);
+  assert.equal(stayCached({ xy, at: now - STAY_KEEP_MS }, now), undefined);
+  assert.equal(stayCached({ xy: null, at: now - 1000 }, now), null);
+  assert.equal(stayCached({ xy: null, at: now - STAY_MISS_MS }, now), undefined);
+  assert.equal(stayCached(undefined, now), undefined);
+  assert.equal(stayCached({ xy: { lat: 'x' }, at: now }, now), undefined);
+  assert.equal(stayCached({ xy, at: now + 5000 }, now), undefined); // 裝置時間被調過，不信任未來的時間
+  const kept = pruneStayCache({ a: { xy, at: now - 1000 }, b: { xy, at: now - STAY_KEEP_MS - 1 }, c: { xy: null, at: now - 10 } }, now);
+  assert.deepEqual(Object.keys(kept).sort(), ['a', 'c']);
+});

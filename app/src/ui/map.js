@@ -2,7 +2,7 @@
 // 畫面每次重畫都會換掉 HTML，所以地圖放在一個固定的區塊，重畫後搬回 #mapslot，縮放位置不會跑掉
 import { esc } from './dom.js';
 import { mapsKey } from '../firebase.js';
-import { distanceKm, kmText, openAt, pickAreaName } from '../lib/places.js';
+import { distanceKm, kmText, openAt, pickAreaName, placeUrl } from '../lib/places.js';
 import { inKorea, naverHref } from '../lib/itinerary.js';
 
 let ready, map, box, info, line, temp, search, act, dayOptsHtml = '', lastKey = '', lastFit = '', lastFocus = '', lastOpts = '';
@@ -16,6 +16,13 @@ let nearCat = '', nearAt = null, nearBtn, nearBar, nearOpen = false, nearSeq = 0
 const nearMarks = [];
 // 搜尋此區域：只篩自己的收藏，不查 Google；wBox 是按下時的地圖範圍
 let wBtn, wBar, wLegend, wBox = null, wHtml = '';
+
+// Google 回「額度用完」（每日或每分鐘的配額、超過使用上限）時，發 gquota 事件，由畫面顯示提示；其他錯誤只記在主控台
+const QUOTA_RE = /RESOURCE_EXHAUSTED|OVER_QUERY_LIMIT|quota|rate limit|Too Many Requests|\b429\b/i;
+function seen(err) {
+  console.error(err);
+  if (QUOTA_RE.test(`${err?.code || ''} ${err?.message || err}`)) window.dispatchEvent(new CustomEvent('gquota'));
+}
 
 export function loadApi() {
   ready ??= new Promise((ok, fail) => {
@@ -74,7 +81,8 @@ function showPlace(p, stay) {
   temp ??= new g.Marker({ zIndex: 3 });
   temp.setOptions({ map, position: { lat: p.lat, lng: p.lng }, title: p.title });
   if (!stay) { map.panTo(temp.getPosition()); if (map.getZoom() < 15) map.setZoom(15); }
-  if (cardOn) { info.close(); pick(''); cardFn({ kind: 'place', p }); placeMore(p); return; }
+  // 評分、營業時間、照片是最貴的一級，等使用者在資訊卡按「查看即時景點資訊」才查（cardMore）
+  if (cardOn) { info.close(); pick(''); cardFn({ kind: 'place', p }); return; }
   const head = document.createElement('b');
   head.className = 'mpophead';
   head.textContent = p.title;
@@ -118,9 +126,8 @@ async function goDest(tid, text, city) {
   let v = null;
   try { v = JSON.parse(localStorage.getItem(key) || 'null'); } catch { /* 不能用 localStorage 就每次查 */ }
   if (!v) {
-    const { Place } = await window.google.maps.importLibrary('places');
-    const { places } = await Place.searchByText({ textQuery: text, fields: ['location', 'viewport'], maxResultCount: 1, language: 'zh-TW' });
-    const p = places?.[0];
+    // 先用「只拿地點代碼」的文字搜尋（不收費），再用代碼查位置和範圍（地點詳細資料 Essentials）
+    const p = await placeById(await firstId({ textQuery: text }), ['location', 'viewport']);
     if (!p?.location) return;
     v = { lat: p.location.lat(), lng: p.location.lng(), ...(p.viewport ? { b: p.viewport.toJSON() } : {}) };
     try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* 存不了就算了 */ }
@@ -130,17 +137,20 @@ async function goDest(tid, text, city) {
   if (city || !v.b) { map.setCenter({ lat: v.lat, lng: v.lng }); map.setZoom(city ? 12 : 7); } else map.fitBounds(v.b, 0);
 }
 
-// Google 地點的評分、營業時間、照片、電話、網站：開資訊卡時才查（每點一次查一次）
+// Google 地點的評分、營業時間、照片、電話、網站：在資訊卡按「查看即時景點資訊」才查（地點詳細資料 Enterprise）
+// 照片欄位只拿到照片代碼，不另外收費；照片要等使用者按「看照片」、圖片真的載入時才算一次照片費用
+export function cardMore(p) { return placeMore(p); }
 const MORE_FIELDS = ['rating', 'userRatingCount', 'regularOpeningHours', 'utcOffsetMinutes', 'photos', 'nationalPhoneNumber', 'websiteURI'];
 async function placeMore(p) {
   if (!p.pid) { cardFn?.({ kind: 'place', p: { ...p, more: true } }); return; }
+  cardFn?.({ kind: 'place', p: { ...p, loading: true } });
   try {
     const { Place } = await window.google.maps.importLibrary('places');
     const pl = new Place({ id: p.pid, requestedLanguage: 'zh-TW' });
     await pl.fetchFields({ fields: MORE_FIELDS });
     const h = pl.regularOpeningHours;
     cardFn?.({ kind: 'place', p: { ...p, more: true, rating: pl.rating ?? null, ratingN: pl.userRatingCount || 0, hours: h?.weekdayDescriptions || null, off: pl.utcOffsetMinutes ?? null, open: h ? openAt(h.periods, pl.utcOffsetMinutes) : null, photo: pl.photos?.[0]?.getURI({ maxWidth: 640 }) || '', phone: pl.nationalPhoneNumber || '', web: pl.websiteURI || '' } });
-  } catch (err) { console.error(err); cardFn?.({ kind: 'place', p: { ...p, more: true } }); }
+  } catch (err) { seen(err); cardFn?.({ kind: 'place', p: { ...p, more: true } }); }
 }
 
 // 右下角「＋」：地圖出來後捲到地圖（不先放游標，免得手機鍵盤蓋住地圖）
@@ -156,18 +166,23 @@ const TYPE_OF = [[/restaurant|food|meal|bakery|bar\b/, 'restaurant'], [/cafe|cof
 const typeOf = types => (TYPE_OF.find(([re]) => (types || []).some(t => re.test(t))) || [0, 'attraction'])[1];
 
 // 地點代碼查名稱、座標、Google 地圖連結；回傳 { title, lat, lng, url, addr, type }
+// 名稱、Google 地圖連結是 Pro 級欄位；點地圖上的店家、找附近、列出分店時只有地點代碼，要靠它們拿名稱
 const INFO_FIELDS = ['displayName', 'location', 'googleMapsURI', 'formattedAddress', 'types', 'addressComponents'];
-async function placeInfo(place) {
-  await place.fetchFields({ fields: INFO_FIELDS });
-  return toInfo(place);
+// 從候選清單選定時，名稱用候選清單上的，只拿 Essentials 欄位：Google 把整段輸入算成「前 12 次候選＋一次 Essentials」；
+// 多拿一個 Pro 欄位，整段就會算成最貴的 Enterprise + Atmosphere（Google 官方 session pricing）
+const PICK_FIELDS = ['location', 'formattedAddress', 'types', 'addressComponents'];
+async function placeInfo(place, fields = INFO_FIELDS, name = '') {
+  await place.fetchFields({ fields });
+  return toInfo(place, name);
 }
-function toInfo(place) {
+function toInfo(place, name = '') {
   const loc = place.location;
   if (!loc) return null;
-  // Google 給的連結後面帶一長串追蹤參數，只留地點代碼 cid
+  const title = (place.displayName || name || '').slice(0, 60);
+  // Google 給的連結後面帶一長串追蹤參數，只留地點代碼 cid；沒拿連結時用名稱＋地點代碼組 Google 地圖的搜尋連結
   const cid = (place.googleMapsURI || '').match(/[?&]cid=(\d+)/)?.[1];
-  const url = cid ? `https://maps.google.com/?cid=${cid}` : place.googleMapsURI || '';
-  const p = { pid: place.id || '', title: (place.displayName || '').slice(0, 60), lat: +loc.lat().toFixed(6), lng: +loc.lng().toFixed(6), url, addr: place.formattedAddress || '', type: typeOf(place.types) };
+  const url = cid ? `https://maps.google.com/?cid=${cid}` : place.googleMapsURI || (place.id ? placeUrl(title, place.id) : '');
+  const p = { pid: place.id || '', title, lat: +loc.lat().toFixed(6), lng: +loc.lng().toFixed(6), url, addr: place.formattedAddress || '', type: typeOf(place.types) };
   return { ...p, where: whereOf(place.addressComponents, p) };
 }
 // 連鎖店分得出是哪一家：地址的「區＋洞」（例如「海雲臺區 佑洞」），加上離目前看的那天行程多遠
@@ -227,7 +242,7 @@ async function runNear() {
       nearMarks.push(m);
     }
     nearBtn.textContent = places?.length ? NEAR_AGAIN : '這一帶沒找到店家，移動地圖再試';
-  } catch (err) { console.error(err); if (my === nearSeq) nearBtn.textContent = '找店家失敗，再試一次'; }
+  } catch (err) { seen(err); if (my === nearSeq) nearBtn.textContent = '找店家失敗，再試一次'; }
   if (my !== nearSeq) return;
   nearBtn.disabled = false;
   nearBtn.hidden = nearBtn.textContent === NEAR_AGAIN;
@@ -390,11 +405,12 @@ export async function attachSuggest(input, near, onPick, onSelf) {
     }
     close();
     try {
-      const p = await placeInfo(pred.toPlace());
+      // toPlace() 帶著這段輸入的代碼，fetchFields 查完這段就結束；下一次打字換新代碼
+      const p = await placeInfo(pred.toPlace(), PICK_FIELDS, pred.mainText?.text || pred.text?.text || '');
       token = new AutocompleteSessionToken();
       // 候選清單上的地址是中文，詳細資料的地址有時是英文：詳細地址沒有中文字時才用候選清單的
       if (p) onPick({ ...p, addr: /[\u4e00-\u9fff]/.test(p.addr) ? p.addr : pred.secondaryText?.text || p.addr });
-    } catch (err) { console.error(err); }
+    } catch (err) { seen(err); }
   }
   // 列出所有分店：用關鍵字查最多 8 家，每家寫出在哪一區、離這天行程多遠，近的排前面
   async function branches() {
@@ -413,7 +429,7 @@ export async function attachSuggest(input, near, onPick, onSelf) {
         : '<button type="button" disabled><span>沒有找到其他分店</span></button>';
       list.hidden = false;
       input.focus();
-    } catch (err) { console.error(err); list.innerHTML = '<button type="button" disabled><span>查詢失敗，請稍後再試</span></button>'; }
+    } catch (err) { seen(err); list.innerHTML = '<button type="button" disabled><span>查詢失敗，請稍後再試</span></button>'; }
   }
   async function run() {
     const q = input.value.trim(), my = ++seq;
@@ -436,7 +452,7 @@ export async function attachSuggest(input, near, onPick, onSelf) {
         + (onMap ? `<button type="button" role="option" data-i="${rows.length}" class="suggself"><span>列出所有「${esc(q)}」，看是哪一家分店</span></button>` : '')
         + (onSelf ? `<button type="button" role="option" data-i="${rows.length + (onMap ? 1 : 0)}" class="suggself"><span>找不到？自己輸入「${esc(q)}」</span></button>` : '');
       list.hidden = !list.children.length;
-    } catch (err) { console.error(err); close(); }
+    } catch (err) { seen(err); close(); }
   }
   input.addEventListener('input', ev => { if (ev.isComposing) return; clearTimeout(timer); timer = setTimeout(run, 250); });
   input.addEventListener('compositionend', () => { clearTimeout(timer); timer = setTimeout(run, 250); });
@@ -608,13 +624,13 @@ export async function syncMap(data, onAct, onPlace, onCard) {
     map.controls[g.ControlPosition.TOP_LEFT].push(bar);
     nearControls(g, bar);
     map.addListener('idle', drawWish);
-    attachSuggest(search, () => map.getBounds() || null, showPlace, title => act?.('placeSelf', { title }, 0)).catch(console.error);
+    attachSuggest(search, () => map.getBounds() || null, showPlace, title => act?.('placeSelf', { title }, 0)).catch(seen);
     // 點地圖上的店家、景點圖示：不開 Google 原本的小視窗，改開可以加入行程的彈出框
     const { Place } = await g.importLibrary('places');
     map.addListener('click', async ev => {
       if (!ev.placeId) return;
       ev.stop();
-      try { const p = await placeInfo(new Place({ id: ev.placeId, requestedLanguage: 'zh-TW' })); if (p) showPlace(p); } catch (err) { console.error(err); }
+      try { const p = await placeInfo(new Place({ id: ev.placeId, requestedLanguage: 'zh-TW' })); if (p) showPlace(p); } catch (err) { seen(err); }
     });
   }
   if (my !== syncSeq) return; // 第一次建地圖要等一下，這段期間畫面又更新過，就用新的資料，不要拿舊的蓋回去
@@ -674,7 +690,7 @@ export async function syncMap(data, onAct, onPlace, onCard) {
   curTid = tid; // 換到別趟（就算那趟沒有目的地），前一趟還沒查完的目的地就不套用
   if (!data.points.length && data.dest && fitTrip !== tid && lastDest !== `dest:${tid}|${data.dest}` && !data.box) {
     lastDest = `dest:${tid}|${data.dest}`;
-    goDest(tid, data.dest, data.destCity).catch(console.error);
+    goDest(tid, data.dest, data.destCity).catch(seen);
   }
   if (data.focus !== lastFocus) {
     lastFocus = data.focus;
@@ -690,22 +706,37 @@ export async function syncMap(data, onAct, onPlace, onCard) {
 // 要在 Google Cloud 啟用 Places API (New)；沒啟用時回傳 'off'；查到時回傳 { lat, lng, placeId }
 export async function locate(p) {
   await loadApi();
-  const { Place } = await window.google.maps.importLibrary('places');
   // 沒有大約位置（整趟旅程都還沒有座標）時只靠名稱加城市查
   const near = Number.isFinite(p.lat) && Number.isFinite(p.lng) ? { lat: p.lat, lng: p.lng } : null;
   try {
     // maxKm：查到的地點離大約位置多遠以內才算數（預設 30 公里；位置有誤重查時用旅程中心，放寬）
     const max = p.maxKm || 30;
-    const { places } = await Place.searchByText({ textQuery: p.title, fields: ['id', 'location'], ...(near ? { locationBias: { center: near, radius: Math.min(max, 50) * 1000 } } : {}), maxResultCount: 1, language: 'zh-TW' });
-    const loc = places?.[0]?.location;
-    const xy = loc && { lat: +loc.lat().toFixed(6), lng: +loc.lng().toFixed(6), placeId: places[0].id || '' };
+    // 拆成兩步比較省：只拿地點代碼的文字搜尋不收費，再用代碼查位置（地點詳細資料 Essentials）；原本一次拿位置是文字搜尋 Pro
+    const pl = await placeById(await firstId({ textQuery: p.title, ...(near ? { locationBias: { center: near, radius: Math.min(max, 50) * 1000 } } : {}) }), ['location']);
+    const loc = pl?.location;
+    const xy = loc && { lat: +loc.lat().toFixed(6), lng: +loc.lng().toFixed(6), placeId: pl.id || '' };
     if (xy && (!near || distanceKm(near, xy) < max)) return xy; // 查到太遠的同名地點就不用
     // 用旅程中心查不到時，可能本來就在別的城市（例如兩國的旅程），改在它原本的位置附近查
     return p.own ? locate({ ...p.own, title: p.title }) : null;
   } catch (err) {
-    console.error(err);
+    seen(err);
     return /not been used|disabled|not authorized|PERMISSION_DENIED|REQUEST_DENIED/i.test(String(err?.message || err)) ? 'off' : null;
   }
+}
+
+// 文字搜尋只拿第一筆的地點代碼（Text Search Essentials IDs Only，不收費）；找不到回傳空字串
+async function firstId(q) {
+  const { Place } = await window.google.maps.importLibrary('places');
+  const { places } = await Place.searchByText({ ...q, fields: ['id'], maxResultCount: 1, language: 'zh-TW' });
+  return places?.[0]?.id || '';
+}
+// 用地點代碼查指定欄位，沒有代碼回傳 null
+async function placeById(id, fields) {
+  if (!id) return null;
+  const { Place } = await window.google.maps.importLibrary('places');
+  const pl = new Place({ id });
+  await pl.fetchFields({ fields });
+  return pl;
 }
 
 // 用地點代碼重查座標（Google 規定座標最多存 30 天）；代碼失效或查不到回傳 null，沒啟用 Places API 回傳 'off'
@@ -718,7 +749,7 @@ export async function locateById(placeId) {
     const loc = pl.location;
     return loc ? { lat: +loc.lat().toFixed(6), lng: +loc.lng().toFixed(6), placeId } : null;
   } catch (err) {
-    console.error(err);
+    seen(err);
     return /not been used|disabled|not authorized|PERMISSION_DENIED|REQUEST_DENIED/i.test(String(err?.message || err)) ? 'off' : null;
   }
 }
@@ -732,34 +763,45 @@ export async function travelMin(a, b, mode) {
     const ms = routes?.[0]?.durationMillis;
     return Number.isFinite(ms) ? Math.max(1, Math.round(ms / 60000)) : null;
   } catch (err) {
-    console.error(err);
+    seen(err);
     return /not been used|disabled|not authorized|PERMISSION_DENIED|REQUEST_DENIED/i.test(String(err?.message || err)) ? 'off' : null;
   }
 }
 
-// 現在有沒有營業：用名稱在地點附近找到 Google 的店家，看營業時間。回傳 true／false；
-// 查不到或沒有營業時間是 null；永久歇業回傳 'gone'；沒啟用 Places API 回傳 'off'
+// 現在有沒有營業：附近模式按「查營業中」時才查。回傳 true／false；查不到或沒有營業時間是 null；
+// 永久歇業回傳 'gone'；沒啟用 Places API 回傳 'off'
+// 有地點代碼就用代碼查（地點詳細資料）；沒有就先用名稱在附近找代碼（只拿代碼的文字搜尋，不收費），再用代碼查，
+// 找到的離地點超過 500 公尺就不算（別處的同名店家）
+const HOURS_FIELDS = ['regularOpeningHours', 'currentOpeningHours', 'utcOffsetMinutes', 'businessStatus'];
 export async function openNow(p) {
   await loadApi();
-  const { Place } = await window.google.maps.importLibrary('places');
   try {
-    const { places } = await Place.searchByText({ textQuery: p.title, fields: ['location', 'regularOpeningHours', 'currentOpeningHours', 'utcOffsetMinutes', 'businessStatus'], locationBias: { center: { lat: p.lat, lng: p.lng }, radius: 300 }, maxResultCount: 1, language: 'zh-TW' });
-    const pl = places?.[0], loc = pl?.location;
-    if (!pl || !loc || distanceKm(p, { lat: loc.lat(), lng: loc.lng() }) > 0.5) return null; // 找到的是別處的同名店家就不算
+    let pl = null;
+    if (p.placeId) pl = await placeById(p.placeId, HOURS_FIELDS);
+    else {
+      const x = await placeById(await firstId({ textQuery: p.title, locationBias: { center: { lat: p.lat, lng: p.lng }, radius: 300 } }), [...HOURS_FIELDS, 'location']);
+      const loc = x?.location;
+      if (loc && distanceKm(p, { lat: loc.lat(), lng: loc.lng() }) <= 0.5) pl = x;
+    }
+    if (!pl) return null;
     if (pl.businessStatus === 'CLOSED_PERMANENTLY') return 'gone';
     // 國定假日、臨時公休等特殊時段在 currentOpeningHours，有的話優先用；Place.isOpen() 只有測試版地圖才有，自己照營業時段算
     const hours = pl.currentOpeningHours?.periods?.length ? pl.currentOpeningHours : pl.regularOpeningHours;
     return hours ? openAt(hours.periods, pl.utcOffsetMinutes) : null;
   } catch (err) {
-    console.error(err);
+    seen(err);
     return /not been used|disabled|not authorized|PERMISSION_DENIED|REQUEST_DENIED/i.test(String(err?.message || err)) ? 'off' : null;
   }
 }
 
-// 時間軸點開一站時，即時查 Google 的照片、地址、評分、電話、網站、今天營業時間；只在畫面上顯示，不存
-// 有地點代碼就用代碼查；沒有就用名稱在座標附近找（找到的離座標超過 500 公尺就不算）。查不到回傳 null
+// 時間軸點開一站、按「查看即時景點資訊」時，查 Google 的照片、地址、評分、電話、網站、今天營業時間；只在畫面上顯示，不存
+// 有地點代碼就用代碼查（地點詳細資料 Enterprise）；沒有就先用名稱在座標附近找代碼（只拿代碼的文字搜尋，不收費），
+// 再用代碼查，找到的離座標超過 500 公尺就不算。查不到回傳 null；回傳的 placeId 讓畫面補存沒有代碼的站
 const LIVE_FIELDS = ['formattedAddress', 'rating', 'userRatingCount', 'regularOpeningHours', 'currentOpeningHours', 'utcOffsetMinutes', 'photos', 'nationalPhoneNumber', 'websiteURI', 'businessStatus'];
 export async function placeLive(p) {
+  try { return await liveOf(p); } catch (err) { seen(err); return null; }
+}
+async function liveOf(p) {
   await loadApi();
   const { Place } = await window.google.maps.importLibrary('places');
   let pl = null;
@@ -767,14 +809,19 @@ export async function placeLive(p) {
     pl = new Place({ id: p.placeId, requestedLanguage: 'zh-TW' });
     await pl.fetchFields({ fields: LIVE_FIELDS });
   } else {
-    const { places } = await Place.searchByText({ textQuery: p.title, fields: [...LIVE_FIELDS, 'location'], locationBias: { center: { lat: p.lat, lng: p.lng }, radius: 300 }, maxResultCount: 1, language: 'zh-TW' });
-    const loc = places?.[0]?.location;
-    if (loc && distanceKm(p, { lat: loc.lat(), lng: loc.lng() }) <= 0.5) pl = places[0];
+    const id = await firstId({ textQuery: p.title, locationBias: { center: { lat: p.lat, lng: p.lng }, radius: 300 } });
+    if (id) {
+      const x = new Place({ id, requestedLanguage: 'zh-TW' });
+      await x.fetchFields({ fields: [...LIVE_FIELDS, 'location'] });
+      const loc = x.location;
+      if (loc && distanceKm(p, { lat: loc.lat(), lng: loc.lng() }) <= 0.5) pl = x;
+    }
   }
   if (!pl) return null;
   const hours = pl.currentOpeningHours?.periods?.length ? pl.currentOpeningHours : pl.regularOpeningHours;
   const ph = pl.photos?.[0];
   return {
+    placeId: pl.id || '',
     addr: pl.formattedAddress || '',
     rating: pl.rating ?? null, ratingN: pl.userRatingCount || 0,
     phone: pl.nationalPhoneNumber || '', web: pl.websiteURI || '',
@@ -819,7 +866,7 @@ export async function districtOf(p) {
     }
     return await zhDistrict(comps, Place);
   } catch (err) {
-    console.error(err);
+    seen(err);
     return /not been used|disabled|not authorized|PERMISSION_DENIED|REQUEST_DENIED/i.test(String(err?.message || err)) ? 'off' : '';
   }
 }
@@ -836,7 +883,7 @@ async function zhDistrict(comps, Place) {
       const { places } = await Place.searchByText({ textQuery: `${d} ${city}`.trim(), fields: ['displayName', 'types'], maxResultCount: 1, language: 'zh-TW' });
       const pl = places?.[0], name = pl?.displayName || '';
       return pl?.types?.some(t => DIST_TYPES.includes(t)) && HAN.test(name) ? name : d;
-    })().catch(err => { console.error(err); zhMemo.delete(k); return d; }));
+    })().catch(err => { seen(err); zhMemo.delete(k); return d; }));
   }
   return zhMemo.get(k);
 }
@@ -849,7 +896,7 @@ export async function areaName(center) {
     const { places } = await Place.searchNearby({ locationRestriction: { center, radius: 800 }, includedPrimaryTypes: ['tourist_attraction', 'beach', 'park', 'subway_station', 'train_station', 'shopping_mall', 'market'], fields: ['displayName'], maxResultCount: 10, rankPreference: 'POPULARITY', language: 'zh-TW' });
     return pickAreaName((places || []).map(p => p.displayName));
   } catch (err) {
-    console.error(err);
+    seen(err);
     return /not been used|disabled|not authorized|PERMISSION_DENIED|REQUEST_DENIED/i.test(String(err?.message || err)) ? 'off' : '';
   }
 }

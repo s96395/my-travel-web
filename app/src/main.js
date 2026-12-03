@@ -3,7 +3,7 @@ import './styles/app.css';
 import { registerSW } from 'virtual:pwa-register';
 import { initFirebase, mapsKey } from './firebase.js';
 import { watchUser, signIn, logOut, nicknameOf, exposeTestSignIn, confirmIdentity, removeAccount } from './auth.js';
-import { watchMyTrips, watchExpenses, createTrip, upgradeShareKeys } from './data/trips.js';
+import { watchMyTrips, watchExpenses, createTrip, upgradeShareKeys, newShareKey } from './data/trips.js';
 import { addSampleTrips } from './data/sample.js';
 import { viewTrip, countdown } from './lib/trips.js';
 import { $, esc, store, toast, closeSheet, sheetOpen, ICON } from './ui/dom.js';
@@ -13,7 +13,7 @@ import { renderLogin, loginErrorText, inAppName } from './views/login.js';
 import { renderTrip, tabButtons, cropSheet, dlSheet, coverSheet } from './views/trip.js';
 import { sceneUrl } from './ui/scene.js';
 import { quickTimeSheet, readQuickTime, itemMenuSheet, itemFormSheet, localLang, readItemForm, importSheet, mapData, areaSheet, areaMoveSheet, areaDistSheet, daySheet, driverData, driverSheet, driverText, addDay, hotelOf } from './views/plan.js';
-import { parseSavedList, findCoords, coordsFromUrl, clusterNear, farOff } from './lib/places.js';
+import { parseSavedList, findCoords, coordsFromUrl, clusterNear, farOff, stayCached, pruneStayCache, distanceKm } from './lib/places.js';
 import { watchItinerary, addItem, updateItem, deleteItem, restoreItem, saveMoves } from './data/itinerary.js';
 import { normalizeItem, planMove, stepTarget, planAreaMove, nextOrder, itemsOfDay, isMapLink, onMap, geoKey, sameName, afterArea, bestSpot, centerOf, placeUrl } from './lib/itinerary.js';
 import { legOf } from './lib/timeline.js';
@@ -21,7 +21,7 @@ import { maskTime, normTime, joinDateTime } from './lib/time24.js';
 import { initDrag } from './ui/drag.js';
 import { watchRecords, addRecord, updateRecord, deleteRecord, restoreRecord } from './data/records.js';
 import { ticketFormSheet, readTicketForm, ticketSheet } from './views/move.js';
-import { allFlights, allStays, flightFormSheet, stayFormSheet, transitFormSheet, readTransitForm, readFlightForm, readStayForm, updateDuration, updateNights, fillAirport } from './views/move.js';
+import { allFlights, allStays, flightFormSheet, stayFormSheet, transitFormSheet, readTransitForm, readFlightForm, readStayForm, updateDuration, updateNights, fillAirport, legDefaultDate } from './views/move.js';
 import { missingTemplate, missingPack } from './lib/todos.js';
 import { renderExpSheet, expDraft, draftFields, draftCheck, shareList, depositSheet, ctxOf, canEdit as canEditRecord, mateCheckSheet, mateShares } from './views/expense.js';
 import { saveExpense, updateTrip, setRepaid } from './data/expenses.js';
@@ -81,7 +81,7 @@ const S = {
   wq: '', wstat: '', wlist: '', wopen: new Set(), // 收藏的搜尋、未安排／已安排、匯入清單篩選，與展開中的區域
   wbox: null, wboxList: '', // 搜尋此區域：按下時的地圖範圍；收藏只列範圍內（'in'）或沒有位置的（'noxy'）
   side: store.get('side') === 'list' ? 'list' : 'map', mapFocus: '', mapArea: '', areaOpen: {}, // 電腦版右半邊在看地圖或清單、地圖正在看哪個地點、只看哪個區域、哪些區域卡片展開
-  here: null, hours: new Map(), // 附近模式：目前位置、地點 id → 現在有沒有營業
+  here: null, hours: new Map(), hoursAt: {}, hoursBusy: '', // 附近模式：目前位置、地點 id → 現在有沒有營業
   signingIn: false, loginError: '', busy: false,
   userNames: {}, join: null,
   theme: store.get('theme') || '', // 外觀：''＝跟著系統
@@ -164,7 +164,6 @@ function render() {
   tourCheck();
   updateCheck();
   fetchLegs();
-  fetchHours();
   fillAreas();
   if ($('#mapslot')) import('./ui/map.js').then(async m => { const t = curTrip(); if (!t) return; await m.syncMap(mapData(S, t), el => actions[el.dataset.act]?.(el), placeAct, openCard); exactCoords(m); }).catch(err => { console.error(err); toast('Google 地圖載入失敗，請稍後再試'); });
 }
@@ -185,18 +184,28 @@ window.addEventListener('resize', syncDayArrows);
 // 收藏連結算出的座標只到大約哪一區，地圖載入後逐一查精確位置，查到就存起來（每個地點只查一次）
 const tried = new Set();
 let locating = false, placesOff = false;
-// 住宿沒有存地點和座標：打開旅程時用名稱＋地址請 Google 查一次，結果只放在這次開著的網頁（S.stayGeo，不存資料庫），
-// 住宿的導航（韓國開 Naver）和給司機看（自動查韓文）才能和行程一樣
-// stayMemo 用「旅程、住宿、名稱、地址、選的 Google 地點」記查過的結果：回到列表再進來直接用；名稱或地址改了就是新的一筆，舊的位置不會沿用
+// 住宿沒有存座標：打開旅程時請 Google 查位置，住宿的導航（韓國開 Naver）和給司機看（自動查韓文）才能和行程一樣
+// 自己選過 Google 地點（gid）的用地點代碼查，來源記 'gid'；沒選的用名稱＋地址找，來源記 'auto'（不寫回資料庫，不動使用者的資料）
+// 查到的結果暫存在這台裝置 25 天（Google 規定座標最多存 30 天），不再每次開網站都查；
+// 用「旅程、住宿、名稱、地址、選的 Google 地點」當索引：名稱、地址或選的地點改了就是新的一筆，會重新查
 const stayMemo = new Map();
 const staySig = (tid, s) => `${tid}|${s.id}|${s.name}|${s.address}|${s.gid || ''}`;
+const STAY_KEY = 'stayGeo';
+const stayDisk = () => { try { return JSON.parse(store.get(STAY_KEY) || '{}') || {}; } catch { return {}; } };
+function stayKeep(k, xy) {
+  const all = stayDisk();
+  all[k] = { xy, at: Date.now() };
+  store.set(STAY_KEY, JSON.stringify(pruneStayCache(all)));
+}
 async function locateStays() {
   const t = curTrip();
   if (!t) return;
-  const stays = allStays(S, t);
+  const stays = allStays(S, t), disk = stayDisk();
   let hit = false;
   for (const s of stays) {
-    const k = staySig(t.id, s), v = stayMemo.get(k);
+    const k = staySig(t.id, s);
+    if (!stayMemo.has(k)) { const c = stayCached(disk[k]); if (c !== undefined) stayMemo.set(k, c); }
+    const v = stayMemo.get(k);
     const want = v && v !== 'busy' ? v : undefined;
     if (S.stayGeo[s.id] !== want) { if (want) S.stayGeo[s.id] = want; else delete S.stayGeo[s.id]; hit = true; }
   }
@@ -205,13 +214,19 @@ async function locateStays() {
   const todo = stays.filter(s => s.name && !stayMemo.has(staySig(t.id, s)));
   if (!todo.length) return;
   todo.forEach(s => stayMemo.set(staySig(t.id, s), 'busy'));
+  // 用名稱找到的位置，離這趟任何一站都超過 300 公里（別的國家、同名分店）就不用，避免綁到錯的住宿；
+  // 比的是最近的一站而不是整趟的中心，跨城市的旅程（例如東京＋沖繩）才不會被誤擋。還沒有任何一站有位置時不擋
+  const pts = S.items.filter(it => it.exact && Number.isFinite(it.lat) && Number.isFinite(it.lng));
+  const nearTrip = r => !pts.length || pts.some(it => distanceKm(it, r) < 300);
   const m = await import('./ui/map.js');
   for (const s of todo) {
     const addr = s.address && !isMapLink(s.address) ? s.address : '';
-    // 自己選過 Google 地點的用地點代碼查，沒選的才用名稱＋地址找
-    const xy = await (s.gid ? m.locateById(s.gid) : m.locate({ title: [s.name, addr || t.city].filter(Boolean).join(' ') })).catch(() => null);
-    if (xy === 'off') { placesOff = true; todo.forEach(x => stayMemo.delete(staySig(t.id, x))); break; }
-    stayMemo.set(staySig(t.id, s), xy || null);
+    const k = staySig(t.id, s);
+    const r = await (s.gid ? m.locateById(s.gid) : m.locate({ title: [s.name, addr || t.city].filter(Boolean).join(' ') })).catch(() => null);
+    if (r === 'off') { placesOff = true; todo.forEach(x => stayMemo.delete(staySig(t.id, x))); break; }
+    const v = r && (s.gid || nearTrip(r)) ? { ...r, geoSrc: s.gid ? 'gid' : 'auto' } : null;
+    stayMemo.set(k, v);
+    stayKeep(k, v);
   }
   // 查完再對一次：期間換了旅程或改了住宿，只套用名稱地址還一樣的
   if (S.tripId === t.id) locateStays();
@@ -287,27 +302,37 @@ function fillAreas() {
   }
 }
 
-// 附近模式：展開的區域卡片裡、有座標的地點，查現在有沒有營業（每個地點每 10 分鐘最多查一次）
-let hoursBusy = false, hoursOff = false;
-const hoursAt = new Map();
-// 附近模式開著時，每 10 分鐘、以及切回這個畫面時，重查過期的營業狀態
-setInterval(() => fetchHours(), 600000);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') fetchHours(); });
-async function fetchHours() {
-  if (hoursBusy || hoursOff || !S.here || !mapsKey || S.offline || S.view !== 'trip' || S.tab !== 'plan') return;
-  const areas = new Set(S.items.filter(it => it.kind === 'area' && it.day === S.pday && S.areaOpen[it.id]).map(it => it.area));
-  const todo = S.wishDocs.filter(p => areas.has(p.area) && !p.visited && Number.isFinite(p.lat) && !(Date.now() - (hoursAt.get(p.id) || 0) < 600000));
+// Google 回額度用完時（map.js 發 gquota）提示一次，1 分鐘內不重複
+let quotaAt = 0, quotaHit = 0;
+window.addEventListener('gquota', () => {
+  quotaHit = Date.now();
+  if (Date.now() - quotaAt < 60000) return;
+  quotaAt = Date.now();
+  toast('Google 地點查詢暫時達到使用上限，請稍後再試。行程、記帳和自己輸入地點都照常可以用。');
+});
+
+// 附近模式：按「查營業中」時，才查這個區域裡還沒逛過、有座標的地點現在有沒有營業；不會自動定時重查
+// 同一區 2 分鐘內不重查；查詢時間記在 S.hoursAt（「旅程|區域」→ 時間，不同旅程的同名區域分開算），畫面上顯示最近一次查詢時間；S.hoursBusy 是正在查的「旅程|區域」
+let hoursOff = false;
+async function fetchHours(area) {
+  if (S.hoursBusy || !area || !S.here || !mapsKey || S.offline) return;
+  if (hoursOff) { toast('Google 地點服務目前無法使用，查不到營業狀態'); return; }
+  const k = `${S.tripId}|${area}`;
+  if (Date.now() - (S.hoursAt[k] || 0) < 120000) { toast('剛查過，2 分鐘後再更新'); return; }
+  const todo = S.wishDocs.filter(p => p.area === area && !p.visited && Number.isFinite(p.lat) && Number.isFinite(p.lng));
   if (!todo.length) return;
-  hoursBusy = true;
+  S.hoursBusy = k; render();
+  const t0 = Date.now();
   try {
     const m = await import('./ui/map.js');
     for (const p of todo) {
-      hoursAt.set(p.id, Date.now());
       const v = await m.openNow(p);
-      if (v === 'off') { hoursOff = true; break; }
+      if (quotaHit >= t0) break; // 額度用完：後面的也查不到，先停；不記查詢時間，之後可以再按
+      if (v === 'off') { hoursOff = true; toast('Google 地點服務目前無法使用，查不到營業狀態'); break; }
       S.hours.set(p.id, v);
     }
-  } catch (err) { console.error(err); } finally { hoursBusy = false; }
+    if (!hoursOff && quotaHit < t0) S.hoursAt[k] = Date.now();
+  } catch (err) { console.error(err); } finally { S.hoursBusy = ''; }
   render();
 }
 
@@ -459,6 +484,8 @@ function syncItineraryWatch() {
 function fillFromLocal(rec) {
   const x = rec?.subs || {};
   Object.assign(S, { items: (x.itinerary || []).map(normalizeItem), flightDocs: x.flights || [], stayDocs: x.stays || [], transitDocs: x.transits || [], ticketDocs: x.tickets || [], todoDocs: x.todos || [], packDocs: x.packing || [], diveDocs: x.diveLogs || [], wishDocs: (x.wishlist || []).map(p => (p.exact ? p : { ...p, ...coordsFromUrl(p.url) })).sort((a, b) => (a.createdAt?.seconds || 0) - (b.createdAt?.seconds || 0)), depositDocs: x.fundDeposits || [], loadingItems: false, loadingMove: false, loadingTodo: false, loadingDive: false });
+  // 沒網路開啟下載的旅程：住宿位置用這台裝置暫存的（不會查 Google）
+  locateStays();
 }
 
 /* ---------- 下載供離線使用 ---------- */
@@ -627,7 +654,7 @@ async function placeAct(kind, p, day, beforeId) {
   // 存地點代碼和查到座標的時間（Google 規定座標最多存 30 天）；回飯店有時查不到座標，只存地點代碼
   const xy = Number.isFinite(p.lat) ? { lat: p.lat, lng: p.lng, exact: true, placeId: p.pid || '', geoAt: Date.now() } : { placeId: p.pid || '' };
   if (kind === 'placeWish') {
-    if (p.url && S.wishDocs.some(w => w.url === p.url)) { toast(`「${p.title}」已經在收藏了`); return false; }
+    if (S.wishDocs.some(w => (p.url && w.url === p.url) || (p.pid && w.placeId === p.pid))) { toast(`「${p.title}」已經在收藏了`); return false; }
     S.busy = true;
     const tid = S.tripId; // 查區名期間換到別趟旅程，仍寫回原本那趟
     const area = await districtArea(p);
@@ -635,7 +662,7 @@ async function placeAct(kind, p, day, beforeId) {
   }
   // 「加入第 N 天 ▾」或還沒選天數：先跳出要加在哪一天（預設 day），看過會排在哪裡再加入
   if (kind === 'placePick' || !day) { pickSheet({ kind: 'place', p, day }, p, 'place'); return false; }
-  if (!p.stay && p.url && S.items.some(it => it.day === day && it.address === p.url)) { toast(`「${p.title}」已經在第 ${day} 天了`); return false; }
+  if (!p.stay && S.items.some(it => it.day === day && ((p.url && it.address === p.url) || (p.pid && it.placeId === p.pid)))) { toast(`「${p.title}」已經在第 ${day} 天了`); return false; }
   S.busy = true;
   const tid = S.tripId;
   try {
@@ -900,13 +927,15 @@ async function maybeLoadJoin() {
   J.loading = true;
   const fail = msg => { Object.assign(J, { step: 'error', error: msg }); render(); };
   if (S.localOnly) return fail('目前沒有網路，連上網路後再打開邀請連結。');
-  // 安全規則不讓非成員讀旅程（N04）：讀不到時先用連結裡的邀請碼加入，再讀一次
+  // 安全規則不讓非成員讀旅程（N04）：讀不到時先停在「要不要加入」，按了「加入旅程」才用連結裡的邀請碼加入
   let trip = null;
   try { trip = await readJoinTrip(J.tripId); } catch (err) { if (err?.code !== 'permission-denied') { console.error(err); return fail('沒有成功讀到旅程，請稍後再試。'); } }
-  if (!trip) {
-    try { await joinAsMember(J.tripId, S.user.uid, J.key); trip = await readJoinTrip(J.tripId); } catch (err) { console.warn(err); }
-    if (!trip) return fail('邀請連結不正確，或旅程已經被刪除。請向建立者要最新的連結。');
-  }
+  if (!trip) { J.step = 'ask'; render(); return; }
+  joinReady(J, trip);
+}
+const JOIN_BAD = '這個邀請連結已經失效，或旅程已經被刪除。請向建立者要最新的連結。';
+// 讀到旅程後：已經綁定過的直接進入，其他人選自己是名單上的哪一位
+function joinReady(J, trip) {
   const member = isMember(trip, S.user.uid);
   const mine = boundTo(trip, S.user.uid);
   Object.assign(J, { trip, member, step: mine ? 'already' : 'pick', boundName: mine?.name || '', newName: S.nickname });
@@ -1306,19 +1335,38 @@ const actions = {
     } catch (err) { console.error(err); toast('儲存失敗，請稍後再試'); }
     S.busy = false;
   },
-  // 點一站：在卡片下方展開，即時查 Google 資訊（只放在畫面上，收起就丟掉）；再點一次收起
-  async itemOpen(el) {
+  // 點一站：在卡片下方展開備註、編輯、刪除；Google 即時資訊要按「查看即時景點資訊」才查（最貴的一級，不自動查）。再點一次收起
+  itemOpen(el) {
     const id = el.dataset.id, it = findItem(id), t = curTrip();
     if (S.offline || !it) return;
     if (S.openIt === id) { S.openIt = ''; S.live = null; render(); return; }
     const canDel = !!(t && canDelRecord(t, it)), xy = Number.isFinite(it.lat) && Number.isFinite(it.lng);
-    S.openIt = id; S.live = { id, st: mapsKey && xy ? 'load' : 'none', canDel }; render();
-    if (!mapsKey || !xy) return;
+    S.openIt = id; S.live = { id, st: mapsKey && xy ? 'idle' : 'none', canDel }; render();
+  },
+  // 查看即時景點資訊：查到的只放在畫面上，收起或換一站就丟掉（不存、不快取）；查詢中再按不會重查
+  async itemLive(el) {
+    const id = el.dataset.id, it = findItem(id), L = S.live;
+    if (S.offline || !it || L?.id !== id || L.st !== 'idle') return;
+    S.live = { ...L, st: 'load' }; render();
     let d = null;
     try { d = await (await import('./ui/map.js')).placeLive(it); } catch (err) { console.error(err); }
-    if (S.openIt !== id) return;
-    S.live = { id, st: d ? 'ok' : 'none', d, canDel }; render();
+    if (S.live?.id !== id) return;
+    S.live = { ...S.live, st: d ? 'ok' : 'miss', d }; render();
+    // 沒有地點代碼的站，這次用名稱找到（離座標 500 公尺內）就補存代碼，下次直接用代碼查；只補空的，不覆蓋
+    // 查詢期間這一站可能被改過（自己或旅伴改了名稱、位置、選了別的地點）：用最新的資料再對一次，一樣才補
+    const now = findItem(id);
+    const same = now && !now.placeId && now.title === it.title && now.lat === it.lat && now.lng === it.lng;
+    if (d?.placeId && same) updateItem(S.tripId, id, { placeId: d.placeId }, S.user, S.nickname).catch(console.error);
   },
+  // 照片：按了才放圖片（圖片載入時 Google 才算照片費用）
+  livePhoto() { if (S.live?.d?.photo) { S.live = { ...S.live, photo: true }; render(); } },
+  // 電腦版資訊卡（搜尋或點地圖上的店家）：按了才查評分、營業時間、電話、網站
+  cardLive() {
+    const c = S.card, p = c?.kind === 'place' ? c.p : null;
+    if (S.offline || !p?.pid || p.more || p.loading) return;
+    import('./ui/map.js').then(m => m.cardMore(p)).catch(console.error);
+  },
+  cardPhoto() { const c = S.card; if (c?.kind === 'place' && c.p?.photo) { S.card = { ...c, p: { ...c.p, showPhoto: true } }; render(); } },
   mapFocus(el) {
     // 再按同一個地點：先清掉再設回去，地圖才會重新打開它的說明
     if (S.mapFocus && S.mapFocus === el.dataset.id) { S.mapFocus = ''; render(); }
@@ -1463,6 +1511,8 @@ const actions = {
     S.pick = null; closeSheet();
     if (k?.kind === 'place' && await placeAct('placeWish', k.p)) { if (S.card?.kind === 'place') closeCard(); else import('./ui/map.js').then(m => m.clearPlace()).catch(console.error); }
   },
+  // 附近模式：查這個區域的地點現在有沒有營業
+  hoursCheck(el) { fetchHours(el.dataset.area); },
   // 我在附近：用手機定位，區域卡片裡的地點照離我多遠排；再按一次關閉
   nearMe(el) {
     if (S.here && !el.dataset.again) { S.here = null; render(); return; }
@@ -1470,7 +1520,7 @@ const actions = {
     el.disabled = true;
     navigator.geolocation.getCurrentPosition(pos => {
       S.here = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-      hoursAt.clear(); render();
+      render();
     }, err => {
       el.disabled = false;
       toast(err.code === 1 ? '要允許網站使用位置，才能照距離排（可到瀏覽器的網站設定打開）' : '暫時定位不到，請稍後再試');
@@ -1747,7 +1797,7 @@ const actions = {
     S.busy = false;
   },
   reveal(el) { S.reveal[el.dataset.k] = !S.reveal[el.dataset.k]; render(); },
-  pickSeg(el) { el.parentNode.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === el)); },
+  pickSeg(el) { el.parentNode.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === el)); legDefaultDate(el); },
   flightForm(el) {
     const trip = curTrip();
     if (!trip || S.offline) return;
@@ -1984,6 +2034,12 @@ const actions = {
   async yesRm(el) {
     try { await kickMember(S.tripId, el.dataset.id); closeSheet(); toast('已移除共編成員，邀請連結已更換'); } catch (err) { console.error(err); toast('移除失敗，請稍後再試'); }
   },
+  // 重新產生邀請連結：換一組新的邀請碼，舊連結馬上不能再加入；已經加入的人不受影響
+  renewInvite() { confirmSheet('重新產生邀請連結？', '舊的連結會馬上失效，拿到舊連結的人就不能再加入。已經加入的共編成員不受影響。', 'yesRenew', '重新產生'); },
+  async yesRenew() {
+    if (S.offline) return;
+    try { await updateTripInfo(S.tripId, { shareKey: newShareKey() }); closeSheet(); toast('已換成新的邀請連結，舊連結不能再用'); } catch (err) { console.error(err); toast('沒有成功，請稍後再試'); }
+  },
   leaveTrip() { confirmSheet('退出這趟旅程？', '退出後你就看不到這趟旅程，之後要再加入，請建立者重新給你邀請連結。你的同行者名字和分攤金額會保留。', 'yesLeave', '退出'); },
   async yesLeave() {
     const id = S.tripId;
@@ -2157,6 +2213,18 @@ const actions = {
       if (err?.friendly) Object.assign(J, { step: 'load', loading: false, pick: null });
     }
     J.busy = false; render();
+  },
+  // 打開邀請連結後先確認，按「加入旅程」才加入；連結重新產生過的舊連結會加入失敗
+  async joinAsk() {
+    const J = S.join;
+    if (!J || J.step !== 'ask' || J.busy) return;
+    J.busy = true; render();
+    let trip = null;
+    try { await joinAsMember(J.tripId, S.user.uid, J.key); trip = await readJoinTrip(J.tripId); } catch (err) { console.warn(err); }
+    J.busy = false;
+    if (S.join !== J) return;
+    if (!trip) { Object.assign(J, { step: 'error', error: JOIN_BAD }); render(); return; }
+    joinReady(J, trip);
   },
   // 之前綁定過、後來退出或被移除的人，重新打開邀請連結時先加回共編成員
   async joinEnter() {

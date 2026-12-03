@@ -134,6 +134,19 @@ service cloud.firestore {
     function shareTrip(tripId) {
       return get(/databases/$(database)/documents/trips/$(tripId)).data;
     }
+    // 分享內容只能有網頁整理好的這些欄位：程式出錯多放了欄位（例如支出、同行者名字）時，規則會擋下來
+    // 旅程與封面這兩層也只收固定欄位；行程、班機、住宿是清單，規則沒辦法逐筆檢查，只限定是清單和最多幾筆
+    function shareShapeOk(d) {
+      return d.keys().hasOnly(['v', 'showNotes', 'trip', 'cover', 'items', 'flights', 'stays', 'tripId', 'ownerId', 'updatedAt'])
+        && d.get('showNotes', false) is bool
+        && d.get('trip', {}) is map
+        && d.get('trip', {}).keys().hasOnly(['title', 'startDate', 'endDate', 'country', 'city', 'tripType'])
+        && (d.get('cover', null) == null
+          || (d.cover is map && d.cover.keys().hasOnly(['src', 'x', 'y', 'z', 'style'])))
+        && d.get('items', []) is list && d.get('items', []).size() <= 2000
+        && d.get('flights', []) is list && d.get('flights', []).size() <= 200
+        && d.get('stays', []) is list && d.get('stays', []).size() <= 200;
+    }
     match /shares/{shareId} {
       allow get: if exists(/databases/$(database)/documents/trips/$(resource.data.tripId))
         && shareTrip(resource.data.tripId).get('shareId', '') == shareId;
@@ -141,11 +154,13 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.tripId is string
-        && shareTrip(request.resource.data.tripId).get('ownerId', '') == request.auth.uid;
+        && shareTrip(request.resource.data.tripId).get('ownerId', '') == request.auth.uid
+        && shareShapeOk(request.resource.data);
       allow update: if signedIn()
         && request.resource.data.tripId == resource.data.tripId
         && request.resource.data.ownerId == request.auth.uid
-        && shareTrip(resource.data.tripId).get('ownerId', '') == request.auth.uid;
+        && shareTrip(resource.data.tripId).get('ownerId', '') == request.auth.uid
+        && shareShapeOk(request.resource.data);
       // 旅程已經刪掉時，原本的建立者還能清掉
       allow delete: if signedIn()
         && (exists(/databases/$(database)/documents/trips/$(resource.data.tripId))

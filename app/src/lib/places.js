@@ -88,6 +88,23 @@ export async function findCoords(places, fetcher = fetch, onEach = () => {}) {
   return out;
 }
 
+// 用名稱＋地點代碼組 Google 地圖連結（Google 官方的 Maps URLs 格式），不必為了連結多拿 Pro 級欄位
+export const placeUrl = (title, id) => `https://www.google.com/maps/search/?${new URLSearchParams({ api: '1', query: String(title || '').trim() || id, query_place_id: id })}`;
+
+// 住宿位置暫存在這台裝置（不存資料庫）：Google 規定座標最多存 30 天，這裡 25 天就重查；查不到的隔 1 天再試
+// rec：{ xy: { lat, lng, placeId, geoSrc } 或 null（查不到）, at: 查詢時間 }；回傳可用的 xy、null（最近查過查不到），或 undefined（要重查）
+export const STAY_KEEP_MS = 25 * 86400000, STAY_MISS_MS = 86400000;
+export function stayCached(rec, now = Date.now()) {
+  if (!rec || !Number.isFinite(rec.at) || rec.at > now) return undefined;
+  const age = now - rec.at;
+  if (rec.xy === null) return age < STAY_MISS_MS ? null : undefined;
+  return rec.xy && Number.isFinite(rec.xy.lat) && Number.isFinite(rec.xy.lng) && age < STAY_KEEP_MS ? rec.xy : undefined;
+}
+// 存回裝置前清掉過期的，最多留最新的 200 筆
+export function pruneStayCache(all, now = Date.now()) {
+  return Object.fromEntries(Object.entries(all || {}).filter(([, r]) => stayCached(r, now) !== undefined).sort((a, b) => b[1].at - a[1].at).slice(0, 200));
+}
+
 // 兩點直線距離（公里）
 export function distanceKm(a, b) {
   const rad = d => (d * Math.PI) / 180;

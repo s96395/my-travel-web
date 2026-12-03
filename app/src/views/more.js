@@ -30,6 +30,7 @@ function shareCard(S, trip, off) {
     <div class="sec-h"><h2>分享給別人看</h2>${id ? '<span class="tag good">分享中</span>' : ''}</div>
     <p class="small muted" style="margin:6px 0 0">產生一個連結，對方不用登入就能看每天行程、地圖、班機和住宿，但不能修改。支出、同行者名字、訂位代號和住宿確認碼都不會公開。</p>
     <label class="row" style="gap:8px;margin-top:10px;align-items:center"><input type="checkbox" id="share-notes" style="accent-color:var(--accent);width:18px;height:18px" ${t.shareNotes === false ? '' : 'checked'} ${off}><span>顯示備註</span></label>
+    <p class="small muted" style="margin:4px 0 0">備註會一起公開給拿到連結的人。寫了電話、地址或訂位資料的話，先拿掉或取消勾選。</p>
     <div class="field" style="margin-top:10px">
       <button type="button" class="btn primary" data-act="shareTrip" ${off}>${ICON.link}${id ? '更新內容並複製連結' : '分享行程'}</button>
       ${id ? `<input class="input data small" id="share-url" style="font-size:12px;padding:6px 10px;color:var(--muted)" readonly value="${esc(shareUrl(id))}" aria-label="分享連結">
@@ -71,7 +72,8 @@ export function renderMore(S, trip) {
       </div>`).join('')}</div>
     ${owner ? `<div class="field" style="margin-top:10px">
       <button type="button" class="btn primary" data-act="copyInvite">${ICON.link}複製邀請連結</button>
-      <input class="input data small" id="invite" readonly value="${esc(inviteUrl(trip))}" aria-label="邀請連結"></div>` : ''}
+      <input class="input data small" id="invite" readonly value="${esc(inviteUrl(trip))}" aria-label="邀請連結">
+      <p class="small muted" style="margin:0">拿到連結的人登入後，確認了才會加入。連結傳錯人時可以<button type="button" class="linkbtn" data-act="renewInvite" ${off}>重新產生連結</button>，舊連結會馬上失效。</p></div>` : ''}
   </section>
   ${owner ? shareCard(S, trip, off) : ''}</div>
   </div>`;

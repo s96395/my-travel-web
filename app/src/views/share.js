@@ -93,8 +93,17 @@ function moveView(data) {
     ${flights.map(fl).join('')}${stays.map(st).join('')}</section>`;
 }
 
+// 分享頁不要被搜尋引擎收錄：打開分享頁時在 head 加 noindex（只影響有照標記走的搜尋引擎，不是存取控管）
+function noIndex() {
+  if (document.querySelector('meta[name="robots"]')) return;
+  const m = document.createElement('meta');
+  m.name = 'robots'; m.content = 'noindex, nofollow';
+  document.head.appendChild(m);
+}
+
 // 整趟排在同一頁往下捲，上方按鈕跳到那一天
 export function renderShare(S) {
+  noIndex();
   const sh = S.share;
   if (!sh || sh.state === 'load') return '<div class="boot"><div class="brand">沈迷旅行</div><div class="spin" aria-hidden="true"></div><p>載入中…</p></div>';
   if (sh.state !== 'ok') return `<div class="shempty"><h2>這個分享連結打不開</h2><p class="muted">${sh.state === 'err' ? '讀取失敗，請確認網路後重新整理。' : '可能已經關閉分享，或連結不完整，請跟分享給你的人確認。'}</p><a class="btn" href="#/">回到沈迷旅行</a></div>`;
@@ -106,5 +115,5 @@ export function renderShare(S) {
   <nav class="shjump" aria-label="跳到">${jump}</nav>
   ${days.map(d => ticket(data, d)).join('')}
   ${move}
-  <p class="shfoot">${upd ? `最後更新 ${upd}<br>` : ''}用「沈迷旅行」規劃・<a href="#/">我也要規劃旅程</a></p></div></div>`;
+  <p class="shfoot">${upd ? `最後更新 ${upd}<br>` : ''}用「沈迷旅行」規劃</p></div></div>`;
 }

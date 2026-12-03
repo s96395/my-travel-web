@@ -1,7 +1,9 @@
 // 足跡地圖：把旅程的「國家」文字對到世界地圖上的國家，算出各洲收集進度
-// - 只算已完成、已封存的旅程（和「去過的國家」統計一樣）
+// - 只算已完成、已封存的旅程；狀態還是規劃中／即將出發但結束日已過的也算（和首頁封面顯示的狀態一致）
 // - 國家欄位可填多國（用頓號、逗號或斜線分開）；國家對不到時改用城市欄位再找一次
 // - 台灣、香港、澳門各算一個
+
+import { shownStatus } from './trips.js';
 
 const CONT = { A: '亞洲', E: '歐洲', N: '北美洲', S: '南美洲', F: '非洲', O: '大洋洲' };
 export const CONTINENT_KEYS = Object.keys(CONT);
@@ -40,7 +42,7 @@ export function matchPlaces(text) {
   return { ids, unmatched };
 }
 
-const counted = trips => trips.filter(t => t.status === '已完成' || t.status === '已封存');
+const counted = trips => trips.filter(t => { const s = shownStatus(t.status, t.end); return s === '已完成' || s === '已封存'; });
 // 一趟旅程對到的國家；國家對不到時改用城市欄位再找一次
 function tripPlaces(t) {
   const m = matchPlaces(t.country);
