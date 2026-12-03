@@ -21,7 +21,7 @@ import { maskTime, normTime, joinDateTime } from './lib/time24.js';
 import { initDrag } from './ui/drag.js';
 import { watchRecords, addRecord, updateRecord, deleteRecord, restoreRecord } from './data/records.js';
 import { ticketFormSheet, readTicketForm, ticketSheet } from './views/move.js';
-import { allFlights, allStays, flightFormSheet, stayFormSheet, transitFormSheet, readTransitForm, readFlightForm, readStayForm, updateDuration, updateNights, fillAirport } from './views/move.js';
+import { allFlights, allStays, flightFormSheet, stayFormSheet, transitFormSheet, readTransitForm, readFlightForm, readStayForm, updateDuration, updateNights, fillAirport, legDefaultDate } from './views/move.js';
 import { missingTemplate, missingPack } from './lib/todos.js';
 import { renderExpSheet, expDraft, draftFields, draftCheck, shareList, depositSheet, ctxOf, canEdit as canEditRecord, mateCheckSheet, mateShares } from './views/expense.js';
 import { saveExpense, updateTrip, setRepaid } from './data/expenses.js';
@@ -1747,7 +1747,7 @@ const actions = {
     S.busy = false;
   },
   reveal(el) { S.reveal[el.dataset.k] = !S.reveal[el.dataset.k]; render(); },
-  pickSeg(el) { el.parentNode.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === el)); },
+  pickSeg(el) { el.parentNode.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === el)); legDefaultDate(el); },
   flightForm(el) {
     const trip = curTrip();
     if (!trip || S.offline) return;
