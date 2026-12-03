@@ -13,7 +13,7 @@ import { renderLogin, loginErrorText, inAppName } from './views/login.js';
 import { renderTrip, tabButtons, cropSheet, dlSheet, coverSheet } from './views/trip.js';
 import { sceneUrl } from './ui/scene.js';
 import { quickTimeSheet, readQuickTime, itemMenuSheet, itemFormSheet, localLang, readItemForm, importSheet, mapData, areaSheet, areaMoveSheet, areaDistSheet, daySheet, driverData, driverSheet, driverText, addDay, hotelOf } from './views/plan.js';
-import { parseSavedList, findCoords, coordsFromUrl, clusterNear, farOff } from './lib/places.js';
+import { parseSavedList, findCoords, coordsFromUrl, clusterNear, farOff, stayCached, pruneStayCache, distanceKm } from './lib/places.js';
 import { watchItinerary, addItem, updateItem, deleteItem, restoreItem, saveMoves } from './data/itinerary.js';
 import { normalizeItem, planMove, stepTarget, planAreaMove, nextOrder, itemsOfDay, isMapLink, onMap, geoKey, sameName, afterArea, bestSpot, centerOf, placeUrl } from './lib/itinerary.js';
 import { legOf } from './lib/timeline.js';
@@ -185,18 +185,28 @@ window.addEventListener('resize', syncDayArrows);
 // 收藏連結算出的座標只到大約哪一區，地圖載入後逐一查精確位置，查到就存起來（每個地點只查一次）
 const tried = new Set();
 let locating = false, placesOff = false;
-// 住宿沒有存地點和座標：打開旅程時用名稱＋地址請 Google 查一次，結果只放在這次開著的網頁（S.stayGeo，不存資料庫），
-// 住宿的導航（韓國開 Naver）和給司機看（自動查韓文）才能和行程一樣
-// stayMemo 用「旅程、住宿、名稱、地址、選的 Google 地點」記查過的結果：回到列表再進來直接用；名稱或地址改了就是新的一筆，舊的位置不會沿用
+// 住宿沒有存座標：打開旅程時請 Google 查位置，住宿的導航（韓國開 Naver）和給司機看（自動查韓文）才能和行程一樣
+// 自己選過 Google 地點（gid）的用地點代碼查，來源記 'gid'；沒選的用名稱＋地址找，來源記 'auto'（不寫回資料庫，不動使用者的資料）
+// 查到的結果暫存在這台裝置 25 天（Google 規定座標最多存 30 天），不再每次開網站都查；
+// 用「旅程、住宿、名稱、地址、選的 Google 地點」當索引：名稱、地址或選的地點改了就是新的一筆，會重新查
 const stayMemo = new Map();
 const staySig = (tid, s) => `${tid}|${s.id}|${s.name}|${s.address}|${s.gid || ''}`;
+const STAY_KEY = 'stayGeo';
+const stayDisk = () => { try { return JSON.parse(store.get(STAY_KEY) || '{}') || {}; } catch { return {}; } };
+function stayKeep(k, xy) {
+  const all = stayDisk();
+  all[k] = { xy, at: Date.now() };
+  store.set(STAY_KEY, JSON.stringify(pruneStayCache(all)));
+}
 async function locateStays() {
   const t = curTrip();
   if (!t) return;
-  const stays = allStays(S, t);
+  const stays = allStays(S, t), disk = stayDisk();
   let hit = false;
   for (const s of stays) {
-    const k = staySig(t.id, s), v = stayMemo.get(k);
+    const k = staySig(t.id, s);
+    if (!stayMemo.has(k)) { const c = stayCached(disk[k]); if (c !== undefined) stayMemo.set(k, c); }
+    const v = stayMemo.get(k);
     const want = v && v !== 'busy' ? v : undefined;
     if (S.stayGeo[s.id] !== want) { if (want) S.stayGeo[s.id] = want; else delete S.stayGeo[s.id]; hit = true; }
   }
@@ -205,13 +215,19 @@ async function locateStays() {
   const todo = stays.filter(s => s.name && !stayMemo.has(staySig(t.id, s)));
   if (!todo.length) return;
   todo.forEach(s => stayMemo.set(staySig(t.id, s), 'busy'));
+  // 用名稱找到的位置，離這趟任何一站都超過 300 公里（別的國家、同名分店）就不用，避免綁到錯的住宿；
+  // 比的是最近的一站而不是整趟的中心，跨城市的旅程（例如東京＋沖繩）才不會被誤擋。還沒有任何一站有位置時不擋
+  const pts = S.items.filter(it => it.exact && Number.isFinite(it.lat) && Number.isFinite(it.lng));
+  const nearTrip = r => !pts.length || pts.some(it => distanceKm(it, r) < 300);
   const m = await import('./ui/map.js');
   for (const s of todo) {
     const addr = s.address && !isMapLink(s.address) ? s.address : '';
-    // 自己選過 Google 地點的用地點代碼查，沒選的才用名稱＋地址找
-    const xy = await (s.gid ? m.locateById(s.gid) : m.locate({ title: [s.name, addr || t.city].filter(Boolean).join(' ') })).catch(() => null);
-    if (xy === 'off') { placesOff = true; todo.forEach(x => stayMemo.delete(staySig(t.id, x))); break; }
-    stayMemo.set(staySig(t.id, s), xy || null);
+    const k = staySig(t.id, s);
+    const r = await (s.gid ? m.locateById(s.gid) : m.locate({ title: [s.name, addr || t.city].filter(Boolean).join(' ') })).catch(() => null);
+    if (r === 'off') { placesOff = true; todo.forEach(x => stayMemo.delete(staySig(t.id, x))); break; }
+    const v = r && (s.gid || nearTrip(r)) ? { ...r, geoSrc: s.gid ? 'gid' : 'auto' } : null;
+    stayMemo.set(k, v);
+    stayKeep(k, v);
   }
   // 查完再對一次：期間換了旅程或改了住宿，只套用名稱地址還一樣的
   if (S.tripId === t.id) locateStays();
@@ -459,6 +475,8 @@ function syncItineraryWatch() {
 function fillFromLocal(rec) {
   const x = rec?.subs || {};
   Object.assign(S, { items: (x.itinerary || []).map(normalizeItem), flightDocs: x.flights || [], stayDocs: x.stays || [], transitDocs: x.transits || [], ticketDocs: x.tickets || [], todoDocs: x.todos || [], packDocs: x.packing || [], diveDocs: x.diveLogs || [], wishDocs: (x.wishlist || []).map(p => (p.exact ? p : { ...p, ...coordsFromUrl(p.url) })).sort((a, b) => (a.createdAt?.seconds || 0) - (b.createdAt?.seconds || 0)), depositDocs: x.fundDeposits || [], loadingItems: false, loadingMove: false, loadingTodo: false, loadingDive: false });
+  // 沒網路開啟下載的旅程：住宿位置用這台裝置暫存的（不會查 Google）
+  locateStays();
 }
 
 /* ---------- 下載供離線使用 ---------- */
@@ -627,7 +645,7 @@ async function placeAct(kind, p, day, beforeId) {
   // 存地點代碼和查到座標的時間（Google 規定座標最多存 30 天）；回飯店有時查不到座標，只存地點代碼
   const xy = Number.isFinite(p.lat) ? { lat: p.lat, lng: p.lng, exact: true, placeId: p.pid || '', geoAt: Date.now() } : { placeId: p.pid || '' };
   if (kind === 'placeWish') {
-    if (p.url && S.wishDocs.some(w => w.url === p.url)) { toast(`「${p.title}」已經在收藏了`); return false; }
+    if (S.wishDocs.some(w => (p.url && w.url === p.url) || (p.pid && w.placeId === p.pid))) { toast(`「${p.title}」已經在收藏了`); return false; }
     S.busy = true;
     const tid = S.tripId; // 查區名期間換到別趟旅程，仍寫回原本那趟
     const area = await districtArea(p);
@@ -635,7 +653,7 @@ async function placeAct(kind, p, day, beforeId) {
   }
   // 「加入第 N 天 ▾」或還沒選天數：先跳出要加在哪一天（預設 day），看過會排在哪裡再加入
   if (kind === 'placePick' || !day) { pickSheet({ kind: 'place', p, day }, p, 'place'); return false; }
-  if (!p.stay && p.url && S.items.some(it => it.day === day && it.address === p.url)) { toast(`「${p.title}」已經在第 ${day} 天了`); return false; }
+  if (!p.stay && S.items.some(it => it.day === day && ((p.url && it.address === p.url) || (p.pid && it.placeId === p.pid)))) { toast(`「${p.title}」已經在第 ${day} 天了`); return false; }
   S.busy = true;
   const tid = S.tripId;
   try {
