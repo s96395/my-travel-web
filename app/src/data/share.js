@@ -1,7 +1,8 @@
 // 唯讀分享：把旅程整理成一份給外人看的內容，存在 shares/{分享代碼}，不用登入就能讀
 // 旅程主檔有邀請碼和同行者名字，不能直接給外人讀，所以只複製能公開的欄位
 // 不放：支出、待辦、行李、潛水、票券、同行者與建立者名字、訂位代號、住宿確認碼／密碼／地址
-// 不放座標（Google 規定最多存 30 天），看的人打開時用地點代碼重查
+// 不放座標（Google 規定最多存 30 天）；分享頁不用 Google 地圖，路線圖照順序自己畫，導航按鈕用地點代碼開 Google 地圖
+// 規則（shareShapeOk）只收這裡整理出來的欄位：這裡要新增欄位時，firestore.rules 也要一起加
 import { doc, getDoc, writeBatch, deleteField, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import { itemsOfDay, isMapLink } from '../lib/itinerary.js';

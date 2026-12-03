@@ -209,6 +209,20 @@ test('唯讀分享：旅程記著這份代碼時不用登入就能讀，只有�
   await assertFails(deleteDoc(share(null)));
   await assertSucceeds(deleteDoc(share('owner')));
 });
+test('唯讀分享：只能放整理好的欄位，多放支出、同行者等欄位會被擋', async () => {
+  const S = { v: 1, showNotes: true, tripId: 't1', ownerId: 'owner', trip: { title: '京都賞楓', startDate: '2026-11-20', city: '京都' }, cover: null, items: [{ title: '清水寺' }], flights: [], stays: [] };
+  const share = doc(as('owner'), 'shares/abc');
+  await assertFails(setDoc(share, { ...S, expenses: [] }));
+  await assertFails(setDoc(share, { ...S, trip: { ...S.trip, participants: {} } }));
+  await assertFails(setDoc(share, { ...S, trip: { ...S.trip, shareKey: 'k1k1k1k1k1k1k1k1' } }));
+  await assertFails(setDoc(share, { ...S, cover: { src: 'x', by: 'owner' } }));
+  await assertFails(setDoc(share, { ...S, items: 'not a list' }));
+  await assertFails(setDoc(share, { ...S, showNotes: 'yes' }));
+  await assertSucceeds(setDoc(share, { ...S, cover: { src: 'data:image/jpeg;base64,xx', x: 50, y: 50, z: 1, style: 'full' } }));
+  await assertSucceeds(setDoc(share, S));
+  await assertFails(updateDoc(share, { members: ['owner'] }));
+  await assertSucceeds(updateDoc(share, { showNotes: false }));
+});
 test('唯讀分享：旅程刪掉或換了代碼後，舊內容就讀不到', async () => {
   const S = { tripId: 't1', ownerId: 'owner', trip: { title: '京都賞楓' }, items: [] };
   await assertSucceeds(setDoc(doc(as('owner'), 'shares/abc'), S));
