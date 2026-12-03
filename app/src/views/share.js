@@ -115,5 +115,5 @@ export function renderShare(S) {
   <nav class="shjump" aria-label="跳到">${jump}</nav>
   ${days.map(d => ticket(data, d)).join('')}
   ${move}
-  <p class="shfoot">${upd ? `最後更新 ${upd}<br>` : ''}用「沈迷旅行」規劃<br>目前是邀請制試用，拿到邀請碼就能<a href="#/">登入使用</a></p></div></div>`;
+  <p class="shfoot">${upd ? `最後更新 ${upd}<br>` : ''}用「沈迷旅行」規劃</p></div></div>`;
 }
