@@ -2,7 +2,7 @@
 // 畫面每次重畫都會換掉 HTML，所以地圖放在一個固定的區塊，重畫後搬回 #mapslot，縮放位置不會跑掉
 import { esc } from './dom.js';
 import { mapsKey } from '../firebase.js';
-import { distanceKm, kmText, openAt, pickAreaName } from '../lib/places.js';
+import { distanceKm, kmText, openAt, pickAreaName, placeUrl } from '../lib/places.js';
 import { inKorea, naverHref } from '../lib/itinerary.js';
 
 let ready, map, box, info, line, temp, search, act, dayOptsHtml = '', lastKey = '', lastFit = '', lastFocus = '', lastOpts = '';
@@ -118,9 +118,8 @@ async function goDest(tid, text, city) {
   let v = null;
   try { v = JSON.parse(localStorage.getItem(key) || 'null'); } catch { /* 不能用 localStorage 就每次查 */ }
   if (!v) {
-    const { Place } = await window.google.maps.importLibrary('places');
-    const { places } = await Place.searchByText({ textQuery: text, fields: ['location', 'viewport'], maxResultCount: 1, language: 'zh-TW' });
-    const p = places?.[0];
+    // 先用「只拿地點代碼」的文字搜尋（不收費），再用代碼查位置和範圍（地點詳細資料 Essentials）
+    const p = await placeById(await firstId({ textQuery: text }), ['location', 'viewport']);
     if (!p?.location) return;
     v = { lat: p.location.lat(), lng: p.location.lng(), ...(p.viewport ? { b: p.viewport.toJSON() } : {}) };
     try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* 存不了就算了 */ }
@@ -156,18 +155,23 @@ const TYPE_OF = [[/restaurant|food|meal|bakery|bar\b/, 'restaurant'], [/cafe|cof
 const typeOf = types => (TYPE_OF.find(([re]) => (types || []).some(t => re.test(t))) || [0, 'attraction'])[1];
 
 // 地點代碼查名稱、座標、Google 地圖連結；回傳 { title, lat, lng, url, addr, type }
+// 名稱、Google 地圖連結是 Pro 級欄位；點地圖上的店家、找附近、列出分店時只有地點代碼，要靠它們拿名稱
 const INFO_FIELDS = ['displayName', 'location', 'googleMapsURI', 'formattedAddress', 'types', 'addressComponents'];
-async function placeInfo(place) {
-  await place.fetchFields({ fields: INFO_FIELDS });
-  return toInfo(place);
+// 從候選清單選定時，名稱用候選清單上的，只拿 Essentials 欄位：Google 把整段輸入算成「前 12 次候選＋一次 Essentials」；
+// 多拿一個 Pro 欄位，整段就會算成最貴的 Enterprise + Atmosphere（Google 官方 session pricing）
+const PICK_FIELDS = ['location', 'formattedAddress', 'types', 'addressComponents'];
+async function placeInfo(place, fields = INFO_FIELDS, name = '') {
+  await place.fetchFields({ fields });
+  return toInfo(place, name);
 }
-function toInfo(place) {
+function toInfo(place, name = '') {
   const loc = place.location;
   if (!loc) return null;
-  // Google 給的連結後面帶一長串追蹤參數，只留地點代碼 cid
+  const title = (place.displayName || name || '').slice(0, 60);
+  // Google 給的連結後面帶一長串追蹤參數，只留地點代碼 cid；沒拿連結時用名稱＋地點代碼組 Google 地圖的搜尋連結
   const cid = (place.googleMapsURI || '').match(/[?&]cid=(\d+)/)?.[1];
-  const url = cid ? `https://maps.google.com/?cid=${cid}` : place.googleMapsURI || '';
-  const p = { pid: place.id || '', title: (place.displayName || '').slice(0, 60), lat: +loc.lat().toFixed(6), lng: +loc.lng().toFixed(6), url, addr: place.formattedAddress || '', type: typeOf(place.types) };
+  const url = cid ? `https://maps.google.com/?cid=${cid}` : place.googleMapsURI || (place.id ? placeUrl(title, place.id) : '');
+  const p = { pid: place.id || '', title, lat: +loc.lat().toFixed(6), lng: +loc.lng().toFixed(6), url, addr: place.formattedAddress || '', type: typeOf(place.types) };
   return { ...p, where: whereOf(place.addressComponents, p) };
 }
 // 連鎖店分得出是哪一家：地址的「區＋洞」（例如「海雲臺區 佑洞」），加上離目前看的那天行程多遠
@@ -390,7 +394,8 @@ export async function attachSuggest(input, near, onPick, onSelf) {
     }
     close();
     try {
-      const p = await placeInfo(pred.toPlace());
+      // toPlace() 帶著這段輸入的代碼，fetchFields 查完這段就結束；下一次打字換新代碼
+      const p = await placeInfo(pred.toPlace(), PICK_FIELDS, pred.mainText?.text || pred.text?.text || '');
       token = new AutocompleteSessionToken();
       // 候選清單上的地址是中文，詳細資料的地址有時是英文：詳細地址沒有中文字時才用候選清單的
       if (p) onPick({ ...p, addr: /[\u4e00-\u9fff]/.test(p.addr) ? p.addr : pred.secondaryText?.text || p.addr });
@@ -690,15 +695,15 @@ export async function syncMap(data, onAct, onPlace, onCard) {
 // 要在 Google Cloud 啟用 Places API (New)；沒啟用時回傳 'off'；查到時回傳 { lat, lng, placeId }
 export async function locate(p) {
   await loadApi();
-  const { Place } = await window.google.maps.importLibrary('places');
   // 沒有大約位置（整趟旅程都還沒有座標）時只靠名稱加城市查
   const near = Number.isFinite(p.lat) && Number.isFinite(p.lng) ? { lat: p.lat, lng: p.lng } : null;
   try {
     // maxKm：查到的地點離大約位置多遠以內才算數（預設 30 公里；位置有誤重查時用旅程中心，放寬）
     const max = p.maxKm || 30;
-    const { places } = await Place.searchByText({ textQuery: p.title, fields: ['id', 'location'], ...(near ? { locationBias: { center: near, radius: Math.min(max, 50) * 1000 } } : {}), maxResultCount: 1, language: 'zh-TW' });
-    const loc = places?.[0]?.location;
-    const xy = loc && { lat: +loc.lat().toFixed(6), lng: +loc.lng().toFixed(6), placeId: places[0].id || '' };
+    // 拆成兩步比較省：只拿地點代碼的文字搜尋不收費，再用代碼查位置（地點詳細資料 Essentials）；原本一次拿位置是文字搜尋 Pro
+    const pl = await placeById(await firstId({ textQuery: p.title, ...(near ? { locationBias: { center: near, radius: Math.min(max, 50) * 1000 } } : {}) }), ['location']);
+    const loc = pl?.location;
+    const xy = loc && { lat: +loc.lat().toFixed(6), lng: +loc.lng().toFixed(6), placeId: pl.id || '' };
     if (xy && (!near || distanceKm(near, xy) < max)) return xy; // 查到太遠的同名地點就不用
     // 用旅程中心查不到時，可能本來就在別的城市（例如兩國的旅程），改在它原本的位置附近查
     return p.own ? locate({ ...p.own, title: p.title }) : null;
@@ -706,6 +711,21 @@ export async function locate(p) {
     console.error(err);
     return /not been used|disabled|not authorized|PERMISSION_DENIED|REQUEST_DENIED/i.test(String(err?.message || err)) ? 'off' : null;
   }
+}
+
+// 文字搜尋只拿第一筆的地點代碼（Text Search Essentials IDs Only，不收費）；找不到回傳空字串
+async function firstId(q) {
+  const { Place } = await window.google.maps.importLibrary('places');
+  const { places } = await Place.searchByText({ ...q, fields: ['id'], maxResultCount: 1, language: 'zh-TW' });
+  return places?.[0]?.id || '';
+}
+// 用地點代碼查指定欄位，沒有代碼回傳 null
+async function placeById(id, fields) {
+  if (!id) return null;
+  const { Place } = await window.google.maps.importLibrary('places');
+  const pl = new Place({ id });
+  await pl.fetchFields({ fields });
+  return pl;
 }
 
 // 用地點代碼重查座標（Google 規定座標最多存 30 天）；代碼失效或查不到回傳 null，沒啟用 Places API 回傳 'off'

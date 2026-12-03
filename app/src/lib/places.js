@@ -88,6 +88,9 @@ export async function findCoords(places, fetcher = fetch, onEach = () => {}) {
   return out;
 }
 
+// 用名稱＋地點代碼組 Google 地圖連結（Google 官方的 Maps URLs 格式），不必為了連結多拿 Pro 級欄位
+export const placeUrl = (title, id) => `https://www.google.com/maps/search/?${new URLSearchParams({ api: '1', query: String(title || '').trim() || id, query_place_id: id })}`;
+
 // 兩點直線距離（公里）
 export function distanceKm(a, b) {
   const rad = d => (d * Math.PI) / 180;
