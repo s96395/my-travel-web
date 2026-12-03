@@ -156,7 +156,7 @@ export function flightFormSheet(trip, f, canDel) {
   const start = trip.start || '';
   const v = f || { leg: '去程', airline: '', flightNo: '', from: '', fromCity: '', fromTerminal: '', fromTz: '+8', dep: start ? `${start} 08:00` : '', to: '', toCity: '', toTerminal: '', toTz: '+8', arr: start ? `${start} 12:00` : '', pnr: '', note: '' };
   openSheet(`${head(f ? '編輯航段' : '新增航段')}
-    <div class="seg" id="ff-leg" style="justify-self:start">${LEGS.map(l => `<button type="button" data-act="pickSeg" data-v="${l}" aria-pressed="${v.leg === l}">${l}</button>`).join('')}</div>
+    <div class="seg" id="ff-leg" style="justify-self:start"${f ? '' : ` data-start="${esc(start)}" data-end="${esc(trip.end || '')}" data-auto="${esc(start)}"`}>${LEGS.map(l => `<button type="button" data-act="pickSeg" data-v="${l}" aria-pressed="${v.leg === l}">${l}</button>`).join('')}</div>
     <div class="grid2">${fld('ff-airline', '航空公司', v.airline, 'text', 'placeholder="例如：中華航空" maxlength="30"')}${fld('ff-flightNo', '航班編號', v.flightNo, 'text', 'placeholder="CI152" maxlength="10"')}</div>
     <fieldset class="leg"><legend>出發</legend>
       <div class="grid2">${fld('ff-from', '機場代碼', v.from, 'text', 'placeholder="TPE" maxlength="3" data-ap="from"')}${fld('ff-fromCity', '城市', v.fromCity, 'text', 'maxlength="20"')}</div>
@@ -174,6 +174,19 @@ export function flightFormSheet(trip, f, canDel) {
     ${legacyNote(f)}
     <div class="row">${delBtn(f, 'delFlight', canDel)}<button type="button" class="btn primary grow" data-act="saveFlight" data-id="${esc(f?.id || '')}">儲存</button></div>`);
   updateDuration();
+}
+
+// 新增航段切去程／回程時，日期跟著換成旅程第一天／最後一天；使用者自己改過的日期不動
+export function legDefaultDate(btn) {
+  const box = btn.closest('#ff-leg'), leg = btn.dataset.v;
+  if (!box?.dataset.start || leg === '轉機') return;
+  const from = box.dataset.auto, to = leg === '回程' ? (box.dataset.end || box.dataset.start) : box.dataset.start;
+  if (from === to) return;
+  ['ff-dep-d', 'ff-arr-d'].forEach(id => {
+    const d = $(`#${id}`);
+    if (d && d.value === from) { d.value = to; d.dispatchEvent(new Event('input', { bubbles: true })); }
+  });
+  box.dataset.auto = to;
 }
 
 const val = id => ($(`#${id}`)?.value || '').trim();
