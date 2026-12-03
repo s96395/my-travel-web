@@ -20,6 +20,16 @@ export function renderJoin(S) {
   const page = body => `${head}<div class="wrap narrow">${bar}${body}</div>`;
   if (J.step === 'load') return page('<div class="empty">正在讀取邀請內容…</div>');
   if (J.step === 'error') return page(`<div class="card" style="display:grid;gap:10px"><h2 style="font-size:19px">無法加入旅程</h2><p class="small muted" style="margin:0">${esc(J.error)}</p></div><button type="button" class="btn primary block" data-act="home">回首頁</button>`);
+  // 還不是成員時看不到旅程內容（安全規則），先問要不要加入，按了才加入
+  if (J.step === 'ask') {
+    return page(`<div class="card" style="display:grid;gap:10px"><h2 style="font-size:19px">有人邀請你一起編輯旅程</h2>
+        <ul class="steps">
+          <li>加入後你會成為共編成員，可以一起看、一起編輯行程和支出</li>
+          <li>加入後才看得到旅程名稱和同行者名單，下一步再選你是名單上的哪一位</li>
+          <li>不認識傳連結給你的人，就不要加入</li>
+        </ul></div>
+      <div class="row"><button type="button" class="btn grow" data-act="home">先不要</button><button type="button" class="btn primary grow" data-act="joinAsk" ${J.busy ? 'disabled' : ''}>${J.busy ? '處理中…' : '加入旅程'}</button></div>`);
+  }
   const t = J.trip, people = participantsOf(t).filter(p => p.status !== 'inactive');
   const range = t.startDate ? `${monthDay(t.startDate)} – ${monthDay(t.endDate || t.startDate)}` : '還沒設定日期';
   const tripBox = `<div class="card jtrip"><span class="label">${esc(t.ownerName || '旅程建立者')} 邀請你一起編輯</span><h2>${esc(t.title || '未命名旅程')}</h2>

@@ -3,7 +3,7 @@ import './styles/app.css';
 import { registerSW } from 'virtual:pwa-register';
 import { initFirebase, mapsKey } from './firebase.js';
 import { watchUser, signIn, logOut, nicknameOf, exposeTestSignIn, confirmIdentity, removeAccount } from './auth.js';
-import { watchMyTrips, watchExpenses, createTrip, upgradeShareKeys } from './data/trips.js';
+import { watchMyTrips, watchExpenses, createTrip, upgradeShareKeys, newShareKey } from './data/trips.js';
 import { addSampleTrips } from './data/sample.js';
 import { viewTrip, countdown } from './lib/trips.js';
 import { $, esc, store, toast, closeSheet, sheetOpen, ICON } from './ui/dom.js';
@@ -927,13 +927,15 @@ async function maybeLoadJoin() {
   J.loading = true;
   const fail = msg => { Object.assign(J, { step: 'error', error: msg }); render(); };
   if (S.localOnly) return fail('目前沒有網路，連上網路後再打開邀請連結。');
-  // 安全規則不讓非成員讀旅程（N04）：讀不到時先用連結裡的邀請碼加入，再讀一次
+  // 安全規則不讓非成員讀旅程（N04）：讀不到時先停在「要不要加入」，按了「加入旅程」才用連結裡的邀請碼加入
   let trip = null;
   try { trip = await readJoinTrip(J.tripId); } catch (err) { if (err?.code !== 'permission-denied') { console.error(err); return fail('沒有成功讀到旅程，請稍後再試。'); } }
-  if (!trip) {
-    try { await joinAsMember(J.tripId, S.user.uid, J.key); trip = await readJoinTrip(J.tripId); } catch (err) { console.warn(err); }
-    if (!trip) return fail('邀請連結不正確，或旅程已經被刪除。請向建立者要最新的連結。');
-  }
+  if (!trip) { J.step = 'ask'; render(); return; }
+  joinReady(J, trip);
+}
+const JOIN_BAD = '這個邀請連結已經失效，或旅程已經被刪除。請向建立者要最新的連結。';
+// 讀到旅程後：已經綁定過的直接進入，其他人選自己是名單上的哪一位
+function joinReady(J, trip) {
   const member = isMember(trip, S.user.uid);
   const mine = boundTo(trip, S.user.uid);
   Object.assign(J, { trip, member, step: mine ? 'already' : 'pick', boundName: mine?.name || '', newName: S.nickname });
@@ -2032,6 +2034,12 @@ const actions = {
   async yesRm(el) {
     try { await kickMember(S.tripId, el.dataset.id); closeSheet(); toast('已移除共編成員，邀請連結已更換'); } catch (err) { console.error(err); toast('移除失敗，請稍後再試'); }
   },
+  // 重新產生邀請連結：換一組新的邀請碼，舊連結馬上不能再加入；已經加入的人不受影響
+  renewInvite() { confirmSheet('重新產生邀請連結？', '舊的連結會馬上失效，拿到舊連結的人就不能再加入。已經加入的共編成員不受影響。', 'yesRenew', '重新產生'); },
+  async yesRenew() {
+    if (S.offline) return;
+    try { await updateTripInfo(S.tripId, { shareKey: newShareKey() }); closeSheet(); toast('已換成新的邀請連結，舊連結不能再用'); } catch (err) { console.error(err); toast('沒有成功，請稍後再試'); }
+  },
   leaveTrip() { confirmSheet('退出這趟旅程？', '退出後你就看不到這趟旅程，之後要再加入，請建立者重新給你邀請連結。你的同行者名字和分攤金額會保留。', 'yesLeave', '退出'); },
   async yesLeave() {
     const id = S.tripId;
@@ -2205,6 +2213,18 @@ const actions = {
       if (err?.friendly) Object.assign(J, { step: 'load', loading: false, pick: null });
     }
     J.busy = false; render();
+  },
+  // 打開邀請連結後先確認，按「加入旅程」才加入；連結重新產生過的舊連結會加入失敗
+  async joinAsk() {
+    const J = S.join;
+    if (!J || J.step !== 'ask' || J.busy) return;
+    J.busy = true; render();
+    let trip = null;
+    try { await joinAsMember(J.tripId, S.user.uid, J.key); trip = await readJoinTrip(J.tripId); } catch (err) { console.warn(err); }
+    J.busy = false;
+    if (S.join !== J) return;
+    if (!trip) { Object.assign(J, { step: 'error', error: JOIN_BAD }); render(); return; }
+    joinReady(J, trip);
   },
   // 之前綁定過、後來退出或被移除的人，重新打開邀請連結時先加回共編成員
   async joinEnter() {
