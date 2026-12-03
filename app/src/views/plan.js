@@ -177,7 +177,7 @@ function areaCard(it, S, trip, r) {
   };
   const nearBtn = S.offline || !places.some(hasXY) ? '' : `<button type="button" class="tag${here ? ' accent' : ''}" data-act="nearMe" aria-pressed="${!!here}">${ICON.pin}${here ? '附近模式（按一下關閉）' : '我在附近'}</button>`;
   // 營業狀態要按了才查，旁邊寫最近一次查詢時間
-  const at = S.hoursAt?.[it.area], busy = S.hoursBusy === it.area;
+  const hk = `${S.tripId}|${it.area}`, at = S.hoursAt?.[hk], busy = S.hoursBusy === hk;
   const hoursNote = mapsKey && places.some(p => hasXY(p) && !p.visited) ? `<p class="small muted" style="margin:4px 0 0">${busy ? '正在查營業狀態…' : `${at ? `營業狀態是 ${clockAt(at)} 查的。` : '營業狀態要按了才查。'}<button type="button" class="linkbtn" data-act="hoursCheck" data-area="${esc(it.area)}">${at ? '更新營業狀態' : '查營業中'}</button>`}</p>` : '';
   const nearNote = here ? `<p class="small muted" style="margin:6px 0 0">${away ? '你現在不在這一帶。' : '依直線距離排，逛過的排最後。'}<button type="button" class="linkbtn" data-act="nearMe" data-again="1">重新定位</button></p>${hoursNote}` : '';
   // 區域在時間軸上是分組標題（不是一站、不編號），下面接著排這區真的要去的地方
