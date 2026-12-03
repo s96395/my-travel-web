@@ -1324,19 +1324,38 @@ const actions = {
     } catch (err) { console.error(err); toast('儲存失敗，請稍後再試'); }
     S.busy = false;
   },
-  // 點一站：在卡片下方展開，即時查 Google 資訊（只放在畫面上，收起就丟掉）；再點一次收起
-  async itemOpen(el) {
+  // 點一站：在卡片下方展開備註、編輯、刪除；Google 即時資訊要按「查看即時景點資訊」才查（最貴的一級，不自動查）。再點一次收起
+  itemOpen(el) {
     const id = el.dataset.id, it = findItem(id), t = curTrip();
     if (S.offline || !it) return;
     if (S.openIt === id) { S.openIt = ''; S.live = null; render(); return; }
     const canDel = !!(t && canDelRecord(t, it)), xy = Number.isFinite(it.lat) && Number.isFinite(it.lng);
-    S.openIt = id; S.live = { id, st: mapsKey && xy ? 'load' : 'none', canDel }; render();
-    if (!mapsKey || !xy) return;
+    S.openIt = id; S.live = { id, st: mapsKey && xy ? 'idle' : 'none', canDel }; render();
+  },
+  // 查看即時景點資訊：查到的只放在畫面上，收起或換一站就丟掉（不存、不快取）；查詢中再按不會重查
+  async itemLive(el) {
+    const id = el.dataset.id, it = findItem(id), L = S.live;
+    if (S.offline || !it || L?.id !== id || L.st !== 'idle') return;
+    S.live = { ...L, st: 'load' }; render();
     let d = null;
     try { d = await (await import('./ui/map.js')).placeLive(it); } catch (err) { console.error(err); }
-    if (S.openIt !== id) return;
-    S.live = { id, st: d ? 'ok' : 'none', d, canDel }; render();
+    if (S.live?.id !== id) return;
+    S.live = { ...S.live, st: d ? 'ok' : 'miss', d }; render();
+    // 沒有地點代碼的站，這次用名稱找到（離座標 500 公尺內）就補存代碼，下次直接用代碼查；只補空的，不覆蓋
+    // 查詢期間這一站可能被改過（自己或旅伴改了名稱、位置、選了別的地點）：用最新的資料再對一次，一樣才補
+    const now = findItem(id);
+    const same = now && !now.placeId && now.title === it.title && now.lat === it.lat && now.lng === it.lng;
+    if (d?.placeId && same) updateItem(S.tripId, id, { placeId: d.placeId }, S.user, S.nickname).catch(console.error);
   },
+  // 照片：按了才放圖片（圖片載入時 Google 才算照片費用）
+  livePhoto() { if (S.live?.d?.photo) { S.live = { ...S.live, photo: true }; render(); } },
+  // 電腦版資訊卡（搜尋或點地圖上的店家）：按了才查評分、營業時間、電話、網站
+  cardLive() {
+    const c = S.card, p = c?.kind === 'place' ? c.p : null;
+    if (S.offline || !p?.pid || p.more || p.loading) return;
+    import('./ui/map.js').then(m => m.cardMore(p)).catch(console.error);
+  },
+  cardPhoto() { const c = S.card; if (c?.kind === 'place' && c.p?.photo) { S.card = { ...c, p: { ...c.p, showPhoto: true } }; render(); } },
   mapFocus(el) {
     // 再按同一個地點：先清掉再設回去，地圖才會重新打開它的說明
     if (S.mapFocus && S.mapFocus === el.dataset.id) { S.mapFocus = ''; render(); }
