@@ -303,15 +303,16 @@ function fillAreas() {
 }
 
 // 附近模式：按「查營業中」時，才查這個區域裡還沒逛過、有座標的地點現在有沒有營業；不會自動定時重查
-// 同一區 2 分鐘內不重查；查詢時間記在 S.hoursAt（區域名稱 → 時間），畫面上顯示最近一次查詢時間；S.hoursBusy 是正在查的區域
+// 同一區 2 分鐘內不重查；查詢時間記在 S.hoursAt（「旅程|區域」→ 時間，不同旅程的同名區域分開算），畫面上顯示最近一次查詢時間；S.hoursBusy 是正在查的「旅程|區域」
 let hoursOff = false;
 async function fetchHours(area) {
   if (S.hoursBusy || !area || !S.here || !mapsKey || S.offline) return;
   if (hoursOff) { toast('Google 地點服務目前無法使用，查不到營業狀態'); return; }
-  if (Date.now() - (S.hoursAt[area] || 0) < 120000) { toast('剛查過，2 分鐘後再更新'); return; }
+  const k = `${S.tripId}|${area}`;
+  if (Date.now() - (S.hoursAt[k] || 0) < 120000) { toast('剛查過，2 分鐘後再更新'); return; }
   const todo = S.wishDocs.filter(p => p.area === area && !p.visited && Number.isFinite(p.lat) && Number.isFinite(p.lng));
   if (!todo.length) return;
-  S.hoursBusy = area; render();
+  S.hoursBusy = k; render();
   try {
     const m = await import('./ui/map.js');
     for (const p of todo) {
@@ -319,7 +320,7 @@ async function fetchHours(area) {
       if (v === 'off') { hoursOff = true; toast('Google 地點服務目前無法使用，查不到營業狀態'); break; }
       S.hours.set(p.id, v);
     }
-    if (!hoursOff) S.hoursAt[area] = Date.now();
+    if (!hoursOff) S.hoursAt[k] = Date.now();
   } catch (err) { console.error(err); } finally { S.hoursBusy = ''; }
   render();
 }
