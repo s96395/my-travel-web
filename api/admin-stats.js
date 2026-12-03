@@ -49,15 +49,21 @@ function checkIdToken(idToken, certs, projectId, nowSec = Math.floor(Date.now() 
 // 帳號最後一次有動作的時間：登入或網站自動更新登入狀態（開著網站大約每小時一次），取比較晚的
 const lastSeen = u => Math.max(Number(u.lastLoginAt) || 0, Date.parse(u.lastRefreshAt || '') || 0);
 
+// 台灣時間今天 0 點（UTC+8，沒有夏令時間）
+const twMidnight = now => Math.floor((now + 8 * 3600000) / DAY) * DAY - 8 * 3600000;
+
 function countUsers(users, now = Date.now()) {
   const within = days => users.filter(u => now - lastSeen(u) < days * DAY).length;
+  const born = u => Number(u.createdAt) || 0;
   return {
     total: users.length,
     truncated: Boolean(users.truncated), // 超過 5 萬個帳號只算前 5 萬個
     active1: within(1),
     active7: within(7),
     active30: within(30),
-    new30: users.filter(u => now - (Number(u.createdAt) || 0) < 30 * DAY).length,
+    newToday: users.filter(u => born(u) >= twMidnight(now)).length,
+    new7: users.filter(u => now - born(u) < 7 * DAY).length,
+    new30: users.filter(u => now - born(u) < 30 * DAY).length,
   };
 }
 
@@ -170,16 +176,46 @@ async function isAdmin(base, token, uid) {
   return (await r.json()).fields?.role?.stringValue === 'admin';
 }
 
-// 用計數查詢算旅程數，不把每一趟讀出來
-async function countTrips(base, token) {
-  const r = await fetch(`${base}/documents:runAggregationQuery`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ structuredAggregationQuery: { structuredQuery: { from: [{ collectionId: 'trips' }] }, aggregations: [{ alias: 'n', count: {} }] } }),
-  });
-  if (!r.ok) throw new Error(`trips ${r.status}`);
-  const j = await r.json();
-  return Number(j[0]?.result?.aggregateFields?.n?.integerValue) || 0;
+// 讀每一趟旅程的建立者、成員、是不是示範旅程三個欄位（不讀內容），每趟算 1 次讀取
+async function listTrips(base, token) {
+  const all = [];
+  let last = '';
+  for (;;) {
+    const q = { from: [{ collectionId: 'trips' }], select: { fields: [{ fieldPath: 'ownerId' }, { fieldPath: 'memberIds' }, { fieldPath: 'sample' }] }, orderBy: [{ field: { fieldPath: '__name__' } }], limit: 1000 };
+    if (last) q.startAt = { values: [{ referenceValue: last }], before: false };
+    const r = await fetch(`${base}/documents:runQuery`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ structuredQuery: q }),
+    });
+    if (!r.ok) throw new Error(`trips ${r.status}`);
+    const docs = (await r.json()).map(x => x.document).filter(Boolean);
+    for (const d of docs) {
+      const f = d.fields || {};
+      all.push({ ownerId: f.ownerId?.stringValue || '', memberIds: (f.memberIds?.arrayValue?.values || []).map(v => v.stringValue).filter(Boolean), sample: f.sample?.booleanValue === true });
+    }
+    if (docs.length < 1000) return all;
+    last = docs[docs.length - 1].name;
+  }
+}
+
+// 旅程數與「建立一趟以上／兩趟以上／加入過別人旅程」的人數；示範旅程不算
+function tripStats(trips) {
+  const real = trips.filter(t => !t.sample);
+  const own = new Map();
+  const joined = new Set();
+  for (const t of real) {
+    if (t.ownerId) own.set(t.ownerId, (own.get(t.ownerId) || 0) + 1);
+    for (const m of t.memberIds) if (m !== t.ownerId) joined.add(m);
+  }
+  const owners = [...own.values()];
+  return {
+    total: real.length,
+    sample: trips.length - real.length,
+    owners1: owners.length,
+    owners2: owners.filter(n => n >= 2).length,
+    joined: joined.size,
+  };
 }
 
 module.exports = async function handler(req, res) {
@@ -199,14 +235,14 @@ module.exports = async function handler(req, res) {
     const mapsProject = process.env.MAPS_PROJECT || '';
     const [users, trips, maps, firestore] = await Promise.all([
       listUsers(sa.project_id, token),
-      countTrips(base, token),
+      listTrips(base, token),
       mapsProject ? settle(mapsMonth(mapsProject, token, month, now)) : { error: 'MAPS_PROJECT not set' },
       settle(firestoreToday(sa.project_id, token, day, now)),
     ]);
     return res.status(200).json({
       at: new Date(now).toISOString(),
       users: countUsers(users),
-      trips: { total: trips },
+      trips: tripStats(trips),
       maps: { since: new Date(month).toISOString(), ...maps },
       firestore: { since: new Date(day).toISOString(), ...firestore },
     });
@@ -217,5 +253,6 @@ module.exports = async function handler(req, res) {
 };
 module.exports.checkIdToken = checkIdToken;
 module.exports.countUsers = countUsers;
+module.exports.tripStats = tripStats;
 module.exports.ptStarts = ptStarts;
 module.exports.mapsUsage = mapsUsage;

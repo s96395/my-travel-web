@@ -181,13 +181,16 @@ export function adminSheet(st) {
   else if (st.error) body = `<p class="err-text">${errText(st.error)}</p>`;
   else {
     const u = st.users || {};
+    const tr = st.trips || {};
     body = `<p class="small muted" style="margin:0">${md(st.at)} 更新</p>
-      <h3 style="margin:8px 0 0">使用人數</h3>
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">${tile('總帳號', n(u.total))}${tile('30 天新註冊', n(u.new30))}${tile('旅程', n(st.trips?.total))}${tile('今天有用', n(u.active1))}${tile('近 7 天有用', n(u.active7))}${tile('近 30 天有用', n(u.active30))}</div>
+      <h3 style="margin:8px 0 0">使用人數（總帳號 ${n(u.total)}）</h3>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">${tile('今天有用', n(u.active1))}${tile('近 7 天有用', n(u.active7))}${tile('近 30 天有用', n(u.active30))}${tile('今天新註冊', n(u.newToday))}${tile('7 天新註冊', n(u.new7))}${tile('30 天新註冊', n(u.new30))}</div>
+      <h3 style="margin:8px 0 0">旅程</h3>
+      <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px">${tile('旅程總數', n(tr.total))}${tile('建立 1 趟以上', `${n(tr.owners1)} 人`)}${tile('建立 2 趟以上', `${n(tr.owners2)} 人`)}${tile('加入過別人旅程', `${n(tr.joined)} 人`)}</div>
       ${u.truncated ? '<p class="small muted" style="margin:0">帳號超過 5 萬個，只算前 5 萬個。</p>' : ''}
       ${usageBlock(`Google 地圖（${st.maps?.since ? md(st.maps.since).split(' ')[0] : '本月'} 起）`, st.maps)}
       ${usageBlock('Firebase（今天）', st.firestore)}
-      <p class="small muted" style="margin:0">「有用」是指登入或開著網站。用量以美國太平洋時間換日、換月（台灣下午 3、4 點），大約延遲幾分鐘。免費次數依最低級估算，實際以 Google Cloud 帳單為準。</p>`;
+      <p class="small muted" style="margin:0">「有用」是指登入或開著網站，不是留存率。旅程數不含示範旅程；「加入過別人旅程」是用邀請連結加入共編的人。新註冊的「今天」以台灣時間算。用量以美國太平洋時間換日、換月（台灣下午 3、4 點），大約延遲幾分鐘。免費次數依最低級估算，實際以 Google Cloud 帳單為準。</p>`;
   }
   openSheet(`${head('後台')}${body}
     <button type="button" class="btn" data-act="admin" ${!st ? 'disabled' : ''}>重新整理</button>`);
