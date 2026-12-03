@@ -38,7 +38,7 @@ import { participantsOf } from './lib/trips.js';
 import { buildIcs } from './lib/ics.js';
 import { buildTripText } from './lib/tripText.js';
 import { UPDATES } from './data/updates.js';
-import { accountSheet, updatesSheet, installSheet, privacySheet, delAccountSheet, newTripSheet, readTripForm, isAdminOf, loadAdminStats, adminSheet } from './views/sheets.js';
+import { accountSheet, updatesSheet, installSheet, privacySheet, delAccountSheet, newTripSheet, readTripForm, isAdminOf, loadAdminStats, adminSheet, loadFeatures, saveFeatures } from './views/sheets.js';
 import { downloadTrip, listOffline, removeOffline, saveAccount, readAccount, clearOffline } from './data/offline.js';
 import { shrinkImage, loadCover, saveCover } from './data/cover.js';
 import { buildShare, publishShare, closeShare, loadShare } from './data/share.js';
@@ -81,6 +81,7 @@ const S = {
   wq: '', wstat: '', wlist: '', wopen: new Set(), // 收藏的搜尋、未安排／已安排、匯入清單篩選，與展開中的區域
   wbox: null, wboxList: '', // 搜尋此區域：按下時的地圖範圍；收藏只列範圍內（'in'）或沒有位置的（'noxy'）
   side: store.get('side') === 'list' ? 'list' : 'map', mapFocus: '', mapArea: '', areaOpen: {}, // 電腦版右半邊在看地圖或清單、地圖正在看哪個地點、只看哪個區域、哪些區域卡片展開
+  features: { liveOff: false }, // 管理者在後台設的功能開關（settings/features）
   here: null, hours: new Map(), hoursAt: {}, hoursBusy: '', // 附近模式：目前位置、地點 id → 現在有沒有營業
   signingIn: false, loginError: '', busy: false,
   userNames: {}, join: null,
@@ -302,6 +303,31 @@ function fillAreas() {
   }
 }
 
+// 功能開關：登入時讀一次，之後超過 10 分鐘，按到高成本查詢時再讀一次（每次 1 筆讀取）
+// 這只是畫面上的開關，擋得住一般使用，不是安全控管；真正的用量上限要靠 Google Cloud 配額
+let featAt = 0, adminStats = null;
+const adminOpen = () => sheetOpen() && document.querySelector('#layer h2')?.textContent === '後台';
+async function freshFeatures(force) {
+  if (!S.user || S.localOnly || S.offline || (!force && Date.now() - featAt < 600000)) return;
+  featAt = Date.now();
+  const u = S.user, f = await loadFeatures();
+  if (S.user === u) S.features = f;
+}
+const PAUSE_TEXT = '即時景點資訊暫停使用中（營業時間、評分、照片）。名稱、備註、導航照常可以用。';
+async function livePaused() {
+  await freshFeatures();
+  if (S.features.liveOff) { toast(PAUSE_TEXT); return true; }
+  return false;
+}
+// Google 回額度用完時（map.js 發 gquota）提示一次，1 分鐘內不重複
+let quotaAt = 0, quotaHit = 0;
+window.addEventListener('gquota', () => {
+  quotaHit = Date.now();
+  if (Date.now() - quotaAt < 60000) return;
+  quotaAt = Date.now();
+  toast('Google 地點查詢暫時達到使用上限，請稍後再試。行程、記帳和自己輸入地點都照常可以用。');
+});
+
 // 附近模式：按「查營業中」時，才查這個區域裡還沒逛過、有座標的地點現在有沒有營業；不會自動定時重查
 // 同一區 2 分鐘內不重查；查詢時間記在 S.hoursAt（「旅程|區域」→ 時間，不同旅程的同名區域分開算），畫面上顯示最近一次查詢時間；S.hoursBusy 是正在查的「旅程|區域」
 let hoursOff = false;
@@ -313,14 +339,16 @@ async function fetchHours(area) {
   const todo = S.wishDocs.filter(p => p.area === area && !p.visited && Number.isFinite(p.lat) && Number.isFinite(p.lng));
   if (!todo.length) return;
   S.hoursBusy = k; render();
+  const t0 = Date.now();
   try {
     const m = await import('./ui/map.js');
     for (const p of todo) {
       const v = await m.openNow(p);
+      if (quotaHit >= t0) break; // 額度用完：後面的也查不到，先停；不記查詢時間，之後可以再按
       if (v === 'off') { hoursOff = true; toast('Google 地點服務目前無法使用，查不到營業狀態'); break; }
       S.hours.set(p.id, v);
     }
-    if (!hoursOff) S.hoursAt[k] = Date.now();
+    if (!hoursOff && quotaHit < t0) S.hoursAt[k] = Date.now();
   } catch (err) { console.error(err); } finally { S.hoursBusy = ''; }
   render();
 }
@@ -1117,10 +1145,24 @@ const actions = {
   updates: () => updatesSheet(),
   // 後台：只有管理者看得到按鈕，資料由伺服器再檢查一次
   async admin() {
-    adminSheet(null);
+    adminSheet(null, S.features);
+    await freshFeatures(true);
     let st;
     try { st = await loadAdminStats(); } catch (err) { st = { error: err.message }; }
-    if (sheetOpen() && document.querySelector('#layer h2')?.textContent === '後台') adminSheet(st);
+    adminStats = st;
+    if (adminOpen()) adminSheet(st, S.features);
+  },
+  // 後台：暫停／恢復即時景點資訊（寫 settings/features，規則只讓管理者寫）
+  async featLive(el) {
+    if (!S.isAdmin || S.offline) return;
+    const liveOff = !S.features.liveOff;
+    el.disabled = true;
+    try {
+      await saveFeatures({ liveOff }, S.user.uid);
+      S.features = { ...S.features, liveOff }; featAt = Date.now();
+      toast(liveOff ? '已暫停即時景點資訊、照片、附近營業中' : '已恢復即時景點資訊');
+    } catch (err) { console.error(err); toast('儲存失敗，請稍後再試'); }
+    if (adminOpen()) adminSheet(adminStats, S.features);
   },
   // 帳號選單在旅程裡打開時，直接重看旅程頁導覽；在首頁就從首頁開始
   tourHome() { if (S.view === 'trip' && curTrip()) actions.tourTrip(); else { closeSheet(); startTour('Home'); } },
@@ -1333,7 +1375,8 @@ const actions = {
   // 查看即時景點資訊：查到的只放在畫面上，收起或換一站就丟掉（不存、不快取）；查詢中再按不會重查
   async itemLive(el) {
     const id = el.dataset.id, it = findItem(id), L = S.live;
-    if (S.offline || !it || L?.id !== id || L.st !== 'idle') return;
+    if (S.offline || !it || L?.id !== id || L.st !== 'idle' || await livePaused()) return;
+    if (S.live !== L) return; // 讀開關期間收起或換了一站
     S.live = { ...L, st: 'load' }; render();
     let d = null;
     try { d = await (await import('./ui/map.js')).placeLive(it); } catch (err) { console.error(err); }
@@ -1346,14 +1389,14 @@ const actions = {
     if (d?.placeId && same) updateItem(S.tripId, id, { placeId: d.placeId }, S.user, S.nickname).catch(console.error);
   },
   // 照片：按了才放圖片（圖片載入時 Google 才算照片費用）
-  livePhoto() { if (S.live?.d?.photo) { S.live = { ...S.live, photo: true }; render(); } },
+  async livePhoto() { if (S.live?.d?.photo && !(await livePaused()) && S.live?.d?.photo) { S.live = { ...S.live, photo: true }; render(); } },
   // 電腦版資訊卡（搜尋或點地圖上的店家）：按了才查評分、營業時間、電話、網站
-  cardLive() {
+  async cardLive() {
     const c = S.card, p = c?.kind === 'place' ? c.p : null;
-    if (S.offline || !p?.pid || p.more || p.loading) return;
+    if (S.offline || !p?.pid || p.more || p.loading || await livePaused() || S.card !== c) return;
     import('./ui/map.js').then(m => m.cardMore(p)).catch(console.error);
   },
-  cardPhoto() { const c = S.card; if (c?.kind === 'place' && c.p?.photo) { S.card = { ...c, p: { ...c.p, showPhoto: true } }; render(); } },
+  async cardPhoto() { const c = S.card; if (c?.kind === 'place' && c.p?.photo && !(await livePaused()) && S.card === c) { S.card = { ...c, p: { ...c.p, showPhoto: true } }; render(); } },
   mapFocus(el) {
     // 再按同一個地點：先清掉再設回去，地圖才會重新打開它的說明
     if (S.mapFocus && S.mapFocus === el.dataset.id) { S.mapFocus = ''; render(); }
@@ -1499,7 +1542,7 @@ const actions = {
     if (k?.kind === 'place' && await placeAct('placeWish', k.p)) { if (S.card?.kind === 'place') closeCard(); else import('./ui/map.js').then(m => m.clearPlace()).catch(console.error); }
   },
   // 附近模式：查這個區域的地點現在有沒有營業
-  hoursCheck(el) { fetchHours(el.dataset.area); },
+  async hoursCheck(el) { if (!(await livePaused())) fetchHours(el.dataset.area); },
   // 我在附近：用手機定位，區域卡片裡的地點照離我多遠排；再按一次關閉
   nearMe(el) {
     if (S.here && !el.dataset.again) { S.here = null; render(); return; }
@@ -2461,6 +2504,8 @@ async function boot() {
     S.nickname = user ? await nicknameOf(user) : '';
     S.isAdmin = false;
     if (user && !S.localOnly) isAdminOf(user.uid).then(v => { if (S.user === user) S.isAdmin = v; });
+    S.features = { liveOff: false }; featAt = 0;
+    if (user && !S.localOnly) freshFeatures(true).catch(console.error);
     S.ready = true;
     S.dl = {}; dlChecked = false; dlReady = false;
     if (user) { startWatching(user); loadOffline(user); }
