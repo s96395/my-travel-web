@@ -199,7 +199,8 @@ async function listTrips(base, token) {
   }
 }
 
-// 旅程數與「建立一趟以上／兩趟以上／加入過別人旅程」的人數；示範旅程不算
+// 旅程數與「建立一趟以上／兩趟以上／目前是別人旅程成員」的人數；示範旅程不算
+// 成員包含用邀請連結加入和被建立者從同行者加進來的，分不出來
 function tripStats(trips) {
   const real = trips.filter(t => !t.sample);
   const own = new Map();
