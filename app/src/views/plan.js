@@ -151,6 +151,7 @@ const inDayOf = (S, d, p) => S.items.some(it => it.day === d && it.kind !== 'are
 // 步行時間用直線距離粗估：路會繞，乘 1.3；每小時走 4.5 公里
 const walkMin = km => Math.max(1, Math.round(km * 1.3 / 4.5 * 60));
 const NEAR_KM = 20;
+const clockAt = t => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const OPEN_TAG = { true: '<span class="tag good">營業中</span>', false: '<span class="tag">已打烊</span>', gone: '<span class="tag bad">已歇業</span>' };
 function areaCard(it, S, trip, r) {
   const d = it.day, here = S.here;
@@ -175,7 +176,10 @@ function areaCard(it, S, trip, r) {
       ${done ? '<span class="tag accent">已加入</span>' : `<button type="button" class="tag" data-act="areaMust" data-id="${esc(it.id)}" data-wid="${esc(p.id)}" ${off}>${ICON.plus}加入</button>`}</li>`;
   };
   const nearBtn = S.offline || !places.some(hasXY) ? '' : `<button type="button" class="tag${here ? ' accent' : ''}" data-act="nearMe" aria-pressed="${!!here}">${ICON.pin}${here ? '附近模式（按一下關閉）' : '我在附近'}</button>`;
-  const nearNote = here ? `<p class="small muted" style="margin:6px 0 0">${away ? '你現在不在這一帶。' : '依直線距離排，逛過的排最後。'}<button type="button" class="linkbtn" data-act="nearMe" data-again="1">重新定位</button></p>` : '';
+  // 營業狀態要按了才查，旁邊寫最近一次查詢時間
+  const at = S.hoursAt?.[it.area], busy = S.hoursBusy === it.area;
+  const hoursNote = mapsKey && places.some(p => hasXY(p) && !p.visited) ? `<p class="small muted" style="margin:4px 0 0">${busy ? '正在查營業狀態…' : `${at ? `營業狀態是 ${clockAt(at)} 查的。` : '營業狀態要按了才查。'}<button type="button" class="linkbtn" data-act="hoursCheck" data-area="${esc(it.area)}">${at ? '更新營業狀態' : '查營業中'}</button>`}</p>` : '';
+  const nearNote = here ? `<p class="small muted" style="margin:6px 0 0">${away ? '你現在不在這一帶。' : '依直線距離排，逛過的排最後。'}<button type="button" class="linkbtn" data-act="nearMe" data-again="1">重新定位</button></p>${hoursNote}` : '';
   // 區域在時間軸上是分組標題（不是一站、不編號），下面接著排這區真的要去的地方
   return `<div class="item areacard" data-iid="${esc(it.id)}" data-type="area" role="group" aria-label="區域：${esc(it.title)}">
     <div class="grow" style="flex:1">
