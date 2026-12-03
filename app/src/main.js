@@ -13,7 +13,7 @@ import { renderLogin, loginErrorText, inAppName } from './views/login.js';
 import { renderTrip, tabButtons, cropSheet, dlSheet, coverSheet } from './views/trip.js';
 import { sceneUrl } from './ui/scene.js';
 import { quickTimeSheet, readQuickTime, itemMenuSheet, itemFormSheet, localLang, readItemForm, importSheet, mapData, areaSheet, areaMoveSheet, areaDistSheet, daySheet, driverData, driverSheet, driverText, addDay, hotelOf } from './views/plan.js';
-import { parseSavedList, findCoords, coordsFromUrl, clusterNear, farOff, stayCached, pruneStayCache } from './lib/places.js';
+import { parseSavedList, findCoords, coordsFromUrl, clusterNear, farOff, stayCached, pruneStayCache, distanceKm } from './lib/places.js';
 import { watchItinerary, addItem, updateItem, deleteItem, restoreItem, saveMoves } from './data/itinerary.js';
 import { normalizeItem, planMove, stepTarget, planAreaMove, nextOrder, itemsOfDay, isMapLink, onMap, geoKey, sameName, afterArea, bestSpot, centerOf, placeUrl } from './lib/itinerary.js';
 import { legOf } from './lib/timeline.js';
@@ -215,16 +215,17 @@ async function locateStays() {
   const todo = stays.filter(s => s.name && !stayMemo.has(staySig(t.id, s)));
   if (!todo.length) return;
   todo.forEach(s => stayMemo.set(staySig(t.id, s), 'busy'));
-  // 用名稱找時以這趟行程的中心為準，找到 500 公里外（別的國家、同名分店）就不用，避免綁到錯的住宿
-  const xy = S.items.filter(it => it.exact && Number.isFinite(it.lat) && Number.isFinite(it.lng));
-  const mid = xy.length ? { lat: xy.reduce((a, it) => a + it.lat, 0) / xy.length, lng: xy.reduce((a, it) => a + it.lng, 0) / xy.length, maxKm: 500 } : {};
+  // 用名稱找到的位置，離這趟任何一站都超過 300 公里（別的國家、同名分店）就不用，避免綁到錯的住宿；
+  // 比的是最近的一站而不是整趟的中心，跨城市的旅程（例如東京＋沖繩）才不會被誤擋。還沒有任何一站有位置時不擋
+  const pts = S.items.filter(it => it.exact && Number.isFinite(it.lat) && Number.isFinite(it.lng));
+  const nearTrip = r => !pts.length || pts.some(it => distanceKm(it, r) < 300);
   const m = await import('./ui/map.js');
   for (const s of todo) {
     const addr = s.address && !isMapLink(s.address) ? s.address : '';
     const k = staySig(t.id, s);
-    const r = await (s.gid ? m.locateById(s.gid) : m.locate({ title: [s.name, addr || t.city].filter(Boolean).join(' '), ...mid })).catch(() => null);
+    const r = await (s.gid ? m.locateById(s.gid) : m.locate({ title: [s.name, addr || t.city].filter(Boolean).join(' ') })).catch(() => null);
     if (r === 'off') { placesOff = true; todo.forEach(x => stayMemo.delete(staySig(t.id, x))); break; }
-    const v = r ? { ...r, geoSrc: s.gid ? 'gid' : 'auto' } : null;
+    const v = r && (s.gid || nearTrip(r)) ? { ...r, geoSrc: s.gid ? 'gid' : 'auto' } : null;
     stayMemo.set(k, v);
     stayKeep(k, v);
   }
@@ -474,6 +475,8 @@ function syncItineraryWatch() {
 function fillFromLocal(rec) {
   const x = rec?.subs || {};
   Object.assign(S, { items: (x.itinerary || []).map(normalizeItem), flightDocs: x.flights || [], stayDocs: x.stays || [], transitDocs: x.transits || [], ticketDocs: x.tickets || [], todoDocs: x.todos || [], packDocs: x.packing || [], diveDocs: x.diveLogs || [], wishDocs: (x.wishlist || []).map(p => (p.exact ? p : { ...p, ...coordsFromUrl(p.url) })).sort((a, b) => (a.createdAt?.seconds || 0) - (b.createdAt?.seconds || 0)), depositDocs: x.fundDeposits || [], loadingItems: false, loadingMove: false, loadingTodo: false, loadingDive: false });
+  // 沒網路開啟下載的旅程：住宿位置用這台裝置暫存的（不會查 Google）
+  locateStays();
 }
 
 /* ---------- 下載供離線使用 ---------- */
