@@ -71,7 +71,8 @@ export function renderMore(S, trip) {
       </div>`).join('')}</div>
     ${owner ? `<div class="field" style="margin-top:10px">
       <button type="button" class="btn primary" data-act="copyInvite">${ICON.link}複製邀請連結</button>
-      <input class="input data small" id="invite" readonly value="${esc(inviteUrl(trip))}" aria-label="邀請連結"></div>` : ''}
+      <input class="input data small" id="invite" readonly value="${esc(inviteUrl(trip))}" aria-label="邀請連結">
+      <p class="small muted" style="margin:0">拿到連結的人登入後，確認了才會加入。連結傳錯人時可以<button type="button" class="linkbtn" data-act="renewInvite" ${off}>重新產生連結</button>，舊連結會馬上失效。</p></div>` : ''}
   </section>
   ${owner ? shareCard(S, trip, off) : ''}</div>
   </div>`;
