@@ -1927,6 +1927,8 @@ const actions = {
     if (d.payWay === 'people' && !d.autoPay && !Object.values(d.paid).some(v => Number(v) > 0)) d.autoPay = ctxOf(S, curTrip()).me || '';
     expSheet();
   },
+  // 誰付的錢 ⇅：全額改給這個人（清掉其他人的金額，由他當「其餘自動算」）
+  payTo(el) { const d = S.draft; if (d) { d.paid = {}; d.autoPay = el.dataset.id; d.dirty = true; expSheet(); } },
   payAll() { if (S.draft) { S.draft.payAll = true; expSheet(); } },
   expMore() { if (S.draft) { S.draft.more = true; expSheet(); } },
   async saveExp(el) {
