@@ -319,11 +319,15 @@ function payerRows(c, d, paid, dis, m) {
   const shown = d.payAll || all.length <= PAY_SHOW + 1 ? all
     : all.filter((p, i) => i < PAY_SHOW || paid[p.id] > 0 || num(d.paid[p.id]) > 0 || p.id === d.autoPay);
   const more = all.length - shown.length;
+  // 只有一個人付全額時，其他人旁邊放 ⇅：按了就改成那個人付全額（例如我記帳、旅伴付錢）
+  const one = d.edit && !dis && Object.values(paid).filter(v => v > 0).length <= 1;
   return `<div class="split-who divide">${shown.map(p => {
     const auto = p.id === d.autoPay, v = auto ? (paid[p.id] ? String(paid[p.id]) : '') : d.paid[p.id] ?? '';
+    const sw = !one ? '' : auto || paid[p.id] > 0 ? '<span class="paysw" aria-hidden="true"></span>'
+      : `<button type="button" class="btn sm paysw" data-act="payTo" data-id="${esc(p.id)}" title="改成${esc(p.name)}付" aria-label="改成${esc(p.name)}付全額">⇅</button>`;
     return `<label class="r">${c.av(p.id)}
       <span class="grow">${esc(p.id === c.me && p.name !== '我' ? `${p.name}（我）` : p.name)}${p.uid ? '' : '<span class="tag">沒有帳號</span>'}${p.status === 'inactive' ? '<span class="tag warn">已停用</span>' : p.status === 'gone' ? '<span class="tag warn">已離開</span>' : ''}${auto && num(d.amt) > 0 ? '<span class="small muted">其餘自動算</span>' : ''}</span>
-      <input class="input" data-paid="${esc(p.id)}" inputmode="decimal" value="${esc(v)}" placeholder="0" ${dis} aria-label="${esc(p.name)} 付的金額"></label>`;
+      <input class="input" data-paid="${esc(p.id)}" inputmode="decimal" value="${esc(v)}" placeholder="0" ${dis} aria-label="${esc(p.name)} 付的金額">${sw}</label>`;
   }).join('')}</div>
     ${more > 0 ? `<button type="button" class="btn sm" data-act="payAll" style="justify-self:start">顯示全部 ${all.length} 人</button>` : ''}
     ${payerCheck(d).html}

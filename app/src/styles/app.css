@@ -481,6 +481,7 @@ textarea.input{resize:vertical;font-family:inherit}
 .split-who input[type="checkbox"]{width:20px;height:20px;accent-color:var(--accent);margin:0}
 .split-who .share{font-family:var(--font-data);min-width:72px;text-align:right}
 .split-who .input{width:96px;padding:6px 8px;text-align:right;font-family:var(--font-data)}
+.split-who .paysw{flex:none;width:36px;min-width:36px;padding:0;justify-content:center;font-size:17px}
 .check{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:var(--r-sm);font-size:13px;background:var(--surface2)}
 .check.bad{background:color-mix(in srgb,var(--bad) 12%,var(--surface));color:var(--bad)}
 .check.good{background:color-mix(in srgb,var(--good) 12%,var(--surface));color:var(--good)}
