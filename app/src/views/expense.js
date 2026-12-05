@@ -323,7 +323,7 @@ function payerRows(c, d, paid, dis, m) {
   const one = d.edit && !dis && Object.values(paid).filter(v => v > 0).length <= 1;
   return `<div class="split-who divide">${shown.map(p => {
     const auto = p.id === d.autoPay, v = auto ? (paid[p.id] ? String(paid[p.id]) : '') : d.paid[p.id] ?? '';
-    const sw = !one ? '' : auto || paid[p.id] > 0 ? '<span class="paysw" aria-hidden="true"></span>'
+    const sw = !one ? '' : paid[p.id] > 0 || (auto && !num(d.amt)) ? '<span class="paysw" aria-hidden="true"></span>'
       : `<button type="button" class="btn sm paysw" data-act="payTo" data-id="${esc(p.id)}" title="改成${esc(p.name)}付" aria-label="改成${esc(p.name)}付全額">⇅</button>`;
     return `<label class="r">${c.av(p.id)}
       <span class="grow">${esc(p.id === c.me && p.name !== '我' ? `${p.name}（我）` : p.name)}${p.uid ? '' : '<span class="tag">沒有帳號</span>'}${p.status === 'inactive' ? '<span class="tag warn">已停用</span>' : p.status === 'gone' ? '<span class="tag warn">已離開</span>' : ''}${auto && num(d.amt) > 0 ? '<span class="small muted">其餘自動算</span>' : ''}</span>
