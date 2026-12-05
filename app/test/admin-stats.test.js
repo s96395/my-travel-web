@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import crypto from 'node:crypto';
 
-const { checkIdToken, countUsers, ptStarts, mapsUsage } = createRequire(import.meta.url)('../../api/admin-stats.js');
+const { checkIdToken, countUsers, tripStats, ptStarts, mapsUsage } = createRequire(import.meta.url)('../../api/admin-stats.js');
 
 const DAY = 86400000;
 const now = Date.parse('2026-11-30T00:00:00Z');
@@ -15,7 +15,7 @@ test('算使用人數：取登入與自動更新登入比較晚的時間', () =>
     { createdAt: String(now - 200 * DAY), lastLoginAt: String(now - 100 * DAY) },
     {},
   ];
-  assert.deepEqual(countUsers(users, now), { total: 4, truncated: false, active1: 1, active7: 1, active30: 2, new30: 1 });
+  assert.deepEqual(countUsers(users, now), { total: 4, truncated: false, active1: 1, active7: 1, active30: 2, newToday: 0, new7: 1, new30: 1 });
 });
 
 test('檢查登入權杖：簽章、專案、過期', () => {
@@ -63,4 +63,26 @@ test('地圖 API 次數對應到中文名稱，對不到的放其他', () => {
   });
   assert.deepEqual(rows.map(r => [r.key, r.count]), [['map', 120], ['details', 30], ['photo', 8], ['search', 5], ['autocomplete', 40], ['other', 2]]);
   assert.equal(mapsUsage({}).length, 5);
+});
+
+test('今天新註冊以台灣時間 0 點起算', () => {
+  // now＝台灣 11/30 早上 8 點；台灣 0 點＝11/29 16:00Z
+  const users = [
+    { createdAt: String(Date.parse('2026-11-29T16:30:00Z')) },
+    { createdAt: String(Date.parse('2026-11-29T15:30:00Z')) },
+  ];
+  const c = countUsers(users, now);
+  assert.equal(c.newToday, 1);
+  assert.equal(c.new7, 2);
+});
+
+test('旅程統計：不算示範旅程，加入過別人旅程不含建立者自己', () => {
+  const trips = [
+    { ownerId: 'a', memberIds: ['a', 'b'] },
+    { ownerId: 'a', memberIds: ['a'] },
+    { ownerId: 'b', memberIds: ['b', 'c', 'a'] },
+    { ownerId: 'd', memberIds: ['d', 'e'], sample: true },
+  ];
+  assert.deepEqual(tripStats(trips), { total: 3, sample: 1, owners1: 2, owners2: 1, joined: 3 });
+  assert.deepEqual(tripStats([]), { total: 0, sample: 0, owners1: 0, owners2: 0, joined: 0 });
 });
