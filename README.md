@@ -36,10 +36,13 @@
 ```bash
 cd app
 npm ci
-npm run dev      # 開發
-npm test         # 單元測試
-npm run build    # 建置
+npm run emulators   # 另開一個視窗：啟動本機 Firebase 模擬器（開發模式會連它）
+npm run dev         # 開發
+npm test            # 單元測試
+npm run build       # 建置
 ```
+
+環境設定說明見 [app/env/README.md](app/env/README.md)。
 
 ## 上線
 
