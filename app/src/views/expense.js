@@ -64,7 +64,12 @@ function expList(S, c) {
   const all = [...c.expenses].sort(byDay);
   const total = all.reduce((a, e) => a + amountOf(e), 0);
   const notSplit = all.filter(e => !isSplit(e, c.people)).length;
-  const list = S.expFilter === 'none' ? all.filter(e => !isSplit(e, c.people)) : all;
+  // 篩選：全部、尚未分攤、或某個類別（cat:餐飲）
+  const cats = byCategory(all);
+  const fcat = S.expFilter.startsWith('cat:') ? S.expFilter.slice(4) : '';
+  const list = S.expFilter === 'none' ? all.filter(e => !isSplit(e, c.people))
+    : fcat ? all.filter(e => (e.category || '其他') === fcat) : all;
+  const fsum = list.reduce((a, e) => a + amountOf(e), 0);
   const mine = c.me ? perPerson(all, c.people)[c.me] : null;
   const noPayer = all.filter(e => !e.payerId).length;
   // 旅程結束後（回國整理）把還沒處理好的帳目拉到上面；旅行中只在篩選鈕上顯示數字，不打擾記帳
@@ -80,11 +85,13 @@ function expList(S, c) {
     : c.active.length > 1 ? '<p class="small muted" style="margin:0">大家想先湊一筆錢付共同花費？<button type="button" class="linkbtn" data-act="expSeg" data-v="fund">設定公費</button></p>' : ''}
   ${back && todo.length ? `<div class="check exptodo">回國整理：還有 ${todo.join('、')}<span class="row">${notSplit ? '<button type="button" class="btn sm" data-act="expFilter" data-v="none">只看尚未分攤</button>' : ''}<button type="button" class="btn sm" data-act="expSeg" data-v="settle">看結算</button></span></div>` : ''}
   <div class="chips">
-    <button type="button" class="chip" data-act="expFilter" data-v="all" aria-pressed="${S.expFilter !== 'none'}">全部</button>
+    <button type="button" class="chip" data-act="expFilter" data-v="all" aria-pressed="${S.expFilter === 'all' || (fcat && !cats.some(x => x[0] === fcat))}">全部</button>
     <button type="button" class="chip" data-act="expFilter" data-v="none" aria-pressed="${S.expFilter === 'none'}">尚未分攤 ${notSplit}</button>
+    ${cats.map(([k]) => `<button type="button" class="chip" data-act="expFilter" data-v="cat:${esc(k)}" aria-pressed="${fcat === k}">${esc(k)}</button>`).join('')}
   </div>
+  ${fcat && list.length ? `<p class="small" style="margin:0">${esc(fcat)}：${list.length} 筆，共 <b class="num">${money(fsum)}</b>${total ? `，占這趟 ${Math.round(fsum / total * 100)}%` : ''}</p>` : ''}
   ${c.active.length < 2 && c.trip.raw.ownerId === S.user.uid ? `<div class="card row" role="note" style="gap:10px;align-items:center;padding:12px 14px"><span class="grow small">${c.active.length ? '目前只有你一人' : '還沒有同行者'}。要分攤費用，先把一起去的人加進來（沒有帳號也可以）。</span><button type="button" class="btn sm" data-act="addPerson" ${off(S)}>${ICON.plus}新增同行者</button></div>` : ''}
-  <div class="list exprows">${groups(list).map(g => `<div class="dgroup"><span>${esc(monthDay(g.day))}</span><span class="num">${money(g.sum)}</span></div>${g.list.map(e => expRow(c, e)).join('')}`).join('') || `<div class="empty">${S.expFilter === 'none' ? '沒有尚未分攤的支出' : '還沒有支出，按「記一筆」開始記帳'}</div>`}</div>`;
+  <div class="list exprows">${groups(list).map(g => `<div class="dgroup"><span>${esc(monthDay(g.day))}</span><span class="num">${money(g.sum)}</span></div>${g.list.map(e => expRow(c, e)).join('')}`).join('') || `<div class="empty">${S.expFilter === 'none' ? '沒有尚未分攤的支出' : fcat ? `沒有${esc(fcat)}的支出` : '還沒有支出，按「記一筆」開始記帳'}</div>`}</div>`;
 }
 
 // 依日期分組（列表已經照日期排好）
@@ -136,8 +143,8 @@ function expShare(S, c) {
     ${unbound.length ? `<p class="small muted" style="margin:6px 0 0">${esc(unbound.join('、'))}沒有帳號，這裡看得到該負擔多少，但不會有個人首頁統計。</p>` : ''}
   </section>
   <section class="card">
-    <div class="sec-h"><h2>依分類</h2></div>
-    <div class="catbars" style="margin-top:10px">${cats.map(x => `<div class="r"><span>${esc(x[0])}</span><div class="bar"><i style="width:${x[1] / max * 100}%"></i></div><span class="num">${money(x[1])}</span></div>`).join('') || '<p class="small muted">還沒有支出</p>'}</div>
+    <div class="sec-h"><h2>依分類</h2><span class="small muted">點類別看明細</span></div>
+    <div class="catbars" style="margin-top:10px">${cats.map(x => `<button type="button" class="r" data-act="expFilter" data-v="cat:${esc(x[0])}" aria-label="看${esc(x[0])}明細" style="width:100%;background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer"><span>${esc(x[0])}</span><span class="bar" style="display:block"><i style="width:${x[1] / max * 100}%"></i></span><span class="num">${money(x[1])} ›</span></button>`).join('') || '<p class="small muted">還沒有支出</p>'}</div>
   </section>`;
 }
 
