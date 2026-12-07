@@ -1895,7 +1895,8 @@ const actions = {
     S.busy = false;
   },
   expSeg(el) { S.expSeg = el.dataset.v; render(); },
-  expFilter(el) { S.expFilter = el.dataset.v; render(); },
+  // 從分攤頁點類別也會跳回明細並篩選
+  expFilter(el) { S.expFilter = el.dataset.v; if (S.expSeg !== 'list') { S.expSeg = 'list'; window.scrollTo(0, 0); } render(); },
   newExp() {
     const trip = curTrip();
     if (!trip || S.offline) return;
