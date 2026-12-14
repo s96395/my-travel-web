@@ -2278,3 +2278,21 @@ h1, h2, h3, .brand, .slogan, .dpill b, .dayhead h3 {
 .device:not(.wide) .wrap:has(.mplan) > .triphead {
   display: none;
 }
+
+/* ==========================================================================
+   統一圓角（2026-12-14 手機實測：有些框是直角）
+   大框（標題列、待辦、分頁列）用 --r，卡片裡面的小框與日期列用 --r-sm
+   ========================================================================== */
+.appbar,
+.todohead,
+.device.wide .toptabs {
+  border-radius: var(--r);
+}
+.divide,
+.dgroup,
+.dpills.short {
+  border-radius: var(--r-sm);
+}
+.divide {
+  overflow: hidden;
+}
