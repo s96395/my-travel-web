@@ -80,7 +80,7 @@ function showPlace(p, stay) {
   if (cardOn) keepView();
   temp ??= new g.Marker({ zIndex: 3 });
   temp.setOptions({ map, position: { lat: p.lat, lng: p.lng }, title: p.title });
-  if (!stay) { map.panTo(temp.getPosition()); if (map.getZoom() < 15) map.setZoom(15); }
+  if (!stay) { if (map.getZoom() < 15) map.setZoom(15); centerOn(temp.getPosition(), true); }
   // 評分、營業時間、照片是最貴的一級，等使用者在資訊卡按「查看即時景點資訊」才查（cardMore）
   if (cardOn) { info.close(); pick(''); cardFn({ kind: 'place', p }); return; }
   const head = document.createElement('b');
@@ -111,13 +111,30 @@ export function closeCard() {
   if (view0 && map) { map.setCenter(view0.c); map.setZoom(view0.z); }
   view0 = null;
 }
+// 手機行程頁的地圖鋪到下方行程抽屜後面：算出被抽屜蓋住的高度，置中時往上讓開，點才不會被擋住
+function coveredPx() {
+  if (!map || !box?.closest('.mmap')) return 0;
+  const sheet = document.querySelector('.msheet');
+  if (!sheet) return 0;
+  const r = box.getBoundingClientRect(), s = sheet.getBoundingClientRect();
+  if (!s.height || !r.height) return 0;
+  return Math.max(0, Math.min(r.bottom - s.top, r.height * 0.7));
+}
+// 要讓 pos 出現在沒被蓋住的那一塊正中間，地圖中心要往南移被蓋住高度的一半（依目前縮放換算成緯度）
+function centerOn(pos, pan) {
+  const ll = typeof pos.lat === 'function' ? { lat: pos.lat(), lng: pos.lng() } : pos;
+  const h = coveredPx();
+  const perPx = 360 / (256 * 2 ** map.getZoom()) * Math.cos(ll.lat * Math.PI / 180);
+  const at = h ? { lat: ll.lat - (h / 2) * perPx, lng: ll.lng } : ll;
+  if (pan) map.panTo(at); else map.setCenter(at);
+}
 // 把這些點都放進畫面；只有一點時放大到街道
 function fitTo(pts) {
   if (!map || !pts.length) return;
-  if (pts.length === 1) { map.setCenter({ lat: pts[0].lat, lng: pts[0].lng }); map.setZoom(15); return; }
+  if (pts.length === 1) { map.setZoom(15); centerOn({ lat: pts[0].lat, lng: pts[0].lng }); return; }
   const b = new window.google.maps.LatLngBounds();
   pts.forEach(p => b.extend({ lat: p.lat, lng: p.lng }));
-  map.fitBounds(b, 40);
+  map.fitBounds(b, { top: 40, right: 40, left: 40, bottom: 40 + coveredPx() });
 }
 let lastDayPts = [], lastDest = '', fitTrip = '', curTid = '';
 // 還沒有任何地點時，地圖移到旅程的目的地（城市＋國家）；查過的記在這台裝置，下次不再查
@@ -476,7 +493,7 @@ export async function attachSuggest(input, near, onPick, onSelf) {
 function openPop(p, m) {
   if (cardOn) {
     keepView(); info.close(); temp?.setMap(null); pick(p.id);
-    map.panTo(m.getPosition()); if (map.getZoom() < 15) map.setZoom(15);
+    if (map.getZoom() < 15) map.setZoom(15); centerOn(m.getPosition(), true);
     cardFn({ kind: p.kind, id: p.kind === 'wish' ? p.id.slice(2) : p.id });
     return;
   }
@@ -696,9 +713,9 @@ export async function syncMap(data, onAct, onPlace, onCard) {
     lastFocus = data.focus;
     if (cardOn && data.focus) keepView();
     const wp = wishPts.find(p => p.id === data.focus);
-    if (wp && !wishMarks.some(m => m === markers.get(wp.id) && m.getMap())) { map.setCenter({ lat: wp.lat, lng: wp.lng }); map.setZoom(Math.max(map.getZoom(), 17)); drawWish(); }
+    if (wp && !wishMarks.some(m => m === markers.get(wp.id) && m.getMap())) { map.setZoom(Math.max(map.getZoom(), 17)); centerOn({ lat: wp.lat, lng: wp.lng }); drawWish(); }
     const m = markers.get(data.focus);
-    if (m) { map.panTo(m.getPosition()); if (map.getZoom() < 15) map.setZoom(15); g.event.trigger(m, 'click'); }
+    if (m) { if (map.getZoom() < 15) map.setZoom(15); centerOn(m.getPosition(), true); g.event.trigger(m, 'click'); }
   }
 }
 
