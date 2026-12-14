@@ -1895,8 +1895,8 @@ const actions = {
     S.busy = false;
   },
   expSeg(el) { S.expSeg = el.dataset.v; render(); },
-  // 從分攤頁點類別也會跳回明細並篩選
-  expFilter(el) { S.expFilter = el.dataset.v; if (S.expSeg !== 'list') { S.expSeg = 'list'; window.scrollTo(0, 0); } render(); },
+  // 手機從分攤頁點類別會跳回明細並篩選；電腦版明細一直在左邊，右邊維持原本的分攤或結算
+  expFilter(el) { S.expFilter = el.dataset.v; if (!S.wide && S.expSeg !== 'list') { S.expSeg = 'list'; window.scrollTo(0, 0); } render(); },
   newExp() {
     const trip = curTrip();
     if (!trip || S.offline) return;

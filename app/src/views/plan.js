@@ -134,8 +134,7 @@ function liveBox(S, it) {
       <div style="display:grid;gap:4px;min-width:0">${info.map(x => `<p style="${ROW};overflow-wrap:anywhere">${x}</p>`).join('')}${d.photo && !L.photo ? `<p style="${ROW}"><button type="button" class="linkbtn" data-act="livePhoto">看照片</button></p>` : ''}</div>
     </div>` : ''}
     ${google ? `<p class="small muted" style="margin:0">資料來源：Google 地圖${d.photoBy && L.photo ? `・照片：${esc(d.photoBy)}` : ''}</p>` : ''}
-    <div class="row"><button type="button" class="btn sm grow" data-act="editItem" data-id="${id}">編輯</button>${L.canDel ? `<button type="button" class="btn sm grow" data-act="backToWish" data-id="${id}">刪除</button>` : ''}</div>
-    ${L.canDel ? '<p class="small muted" style="margin:0">刪除會移回收藏，之後還能再加回來。</p>' : ''}
+    <div class="row"><button type="button" class="btn sm grow" data-act="editItem" data-id="${id}">編輯</button>${L.canDel ? `<button type="button" class="btn sm grow" data-act="backToWish" data-id="${id}">移回收藏</button>` : ''}</div>
   </div>`;
 }
 // 每站右邊：導航（地圖）、給司機看（車子），和住宿卡用同一組線條圖示；電腦版點名稱開資訊卡，只在沒網路時放車子
