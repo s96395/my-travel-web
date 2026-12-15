@@ -2296,3 +2296,16 @@ h1, h2, h3, .brand, .slogan, .dpill b, .dayhead h3 {
 .divide {
   overflow: hidden;
 }
+
+/* ===== 手機實測第 2 輪 ===== */
+/* 深色模式：卡片、標題列、按鈕不要白框，和白天一樣乾淨 */
+@media (prefers-color-scheme: dark) {
+  :root:is([data-style="e"], [data-style="i"]):not([data-theme="light"]) { --glass-border: transparent; --glass-border-outer: transparent; --glass-highlight: inset 0 0 0 0 transparent; }
+}
+:root:is([data-style="e"], [data-style="i"])[data-theme="dark"] { --glass-border: transparent; --glass-border-outer: transparent; --glass-highlight: inset 0 0 0 0 transparent; }
+/* 新版本提示：「重新整理」在深淺底色上都看得清楚 */
+.toast button { color: var(--warm); text-decoration: underline; text-underline-offset: 3px; }
+/* 手機地圖右下角的縮放／移動鈕會被底部分頁列蓋住，手機用兩指縮放即可，先藏起來 */
+.device:not(.wide) .mmap .gm-bundled-control,
+.device:not(.wide) .mmap button[aria-label="地圖攝影機控制項"],
+.device:not(.wide) .mmap button[aria-label="Map camera controls"] { display: none !important; }

@@ -278,7 +278,8 @@ function nearControls(g, bar) {
   wBtn = nearBar.querySelector('[data-wbox]');
   nearBar.addEventListener('click', ev => {
     // 「搜尋此區域」：只看地圖範圍內有哪些收藏
-    if (ev.target.closest('[data-wbox]')) { ev.stopPropagation(); runBox(); return; }
+    // 已按下時再按一次就關掉（和結果條的 ✕ 一樣）
+    if (ev.target.closest('[data-wbox]')) { ev.stopPropagation(); if (wBox) onActRef?.({ dataset: { act: 'wboxClear' } }); else runBox(); return; }
     // 電腦版「收藏」：打開或收起收藏清單
     const wb = ev.target.closest('[data-act="wishOpen"]');
     if (wb) { ev.stopPropagation(); onActRef?.(wb); return; }
