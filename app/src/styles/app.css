@@ -2284,8 +2284,7 @@ h1, h2, h3, .brand, .slogan, .dpill b, .dayhead h3 {
    大框（標題列、待辦、分頁列）用 --r，卡片裡面的小框與日期列用 --r-sm
    ========================================================================== */
 .appbar,
-.todohead,
-.device.wide .toptabs {
+.todohead {
   border-radius: var(--r);
 }
 .divide,
@@ -2309,3 +2308,13 @@ h1, h2, h3, .brand, .slogan, .dpill b, .dayhead h3 {
 .device:not(.wide) .mmap .gm-bundled-control,
 .device:not(.wide) .mmap button[aria-label="地圖攝影機控制項"],
 .device:not(.wide) .mmap button[aria-label="Map camera controls"] { display: none !important; }
+
+/* 電腦版分頁列：不要底框，和背景融在一起；往下捲時後面的內容霧化，字一樣看得清楚 */
+.device.wide .toptabs {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0;
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
