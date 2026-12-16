@@ -1329,7 +1329,7 @@ body:has(.shpage){margin:0;background:#1d5a96}.device:has(.shpage){max-width:non
 .shfacts{margin:0;text-align:center;font-size:14px;color:#d5e3f5;padding:4px 16px}.shfacts b{color:#fff}
 .shjump{position:sticky;top:0;z-index:3;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:10px 16px;background:rgba(15,44,85,.92);backdrop-filter:blur(6px)}
 .shjump button{flex:none;font:inherit;font-size:13px;font-weight:700;color:#fff;background:none;border:1px solid rgba(255,255,255,.45);border-radius:99px;padding:3px 12px}
-.shjump button:active{background:#fff;color:#14305a}
+.shjump button:active,.shjump button[aria-current="true"]{background:#fff;color:#14305a;border-color:#fff}
 .shtk{position:relative;margin:18px 14px 0;background:#fff;color:#14305a;border-radius:6px;filter:drop-shadow(0 6px 14px rgba(0,0,0,.25));scroll-margin-top:60px}
 .shtk .main{display:flex}
 .shtk .band{flex:none;width:42px;min-height:100px;margin:14px 0 14px 12px;background:#14305a;color:#fff;display:flex;align-items:center;justify-content:center;writing-mode:vertical-rl;transform:rotate(180deg);font-weight:900;letter-spacing:.12em;font-size:16px;border-radius:2px}
