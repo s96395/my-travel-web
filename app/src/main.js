@@ -841,11 +841,12 @@ async function swapDays(a, b) {
 }
 
 // 移動行程：先更新畫面，再寫回資料庫
-async function moveItem(id, target, quiet = false) {
+// back：同一次拖曳也改了班機、住宿列的位置時，復原要一起改回去
+async function moveItem(id, target, quiet = false, back = null) {
   const it = findItem(id);
   if (!it || S.offline) return;
   const updates = planMove(S.items, id, target);
-  if (!updates.length) return;
+  if (!updates.length) { if (back && !quiet) undoable(S.tripId, `「${it.title}」的前後順序已調整`, back); return; }
   const from = it.day, before = posOf(updates.map(u => u.id));
   const byId = new Map(updates.map(u => [u.id, u]));
   S.items = S.items.map(x => (byId.has(x.id) ? { ...x, ...byId.get(x.id) } : x));
@@ -853,7 +854,8 @@ async function moveItem(id, target, quiet = false) {
   render();
   // 提示寫出站名和移到哪裡，放錯了馬上看得出來，可以按「復原」
   const name = `「${it.title}」`, at = itemsOfDay(S.items, target.day).findIndex(x => x.id === id) + 1;
-  if (!quiet) undoable(S.tripId, from === target.day ? `${name}已移到第 ${at} 站` : from ? `${name}已從第 ${from} 天移到第 ${target.day} 天第 ${at} 站` : `${name}已排到第 ${target.day} 天`, undoMoves(before));
+  const undo = back ? async t => { await undoMoves(before)(t); await back(); } : undoMoves(before);
+  if (!quiet) undoable(S.tripId, from === target.day ? `${name}已移到第 ${at} 站` : from ? `${name}已從第 ${from} 天移到第 ${target.day} 天第 ${at} 站` : `${name}已排到第 ${target.day} 天`, undo);
   try { await saveMoves(S.tripId, updates, S.user, S.nickname); } catch (err) { console.error(err); toast('移動沒有儲存成功，請再試一次'); }
 }
 
@@ -1025,9 +1027,10 @@ function dayOrder(id, t) {
 // 從飯店出發、回到飯店、班機每天位置不同，記在那一天（id 最後一段是日期）
 // 只寫前一列有變的；前一列是這次也要寫的班機住宿列時一起寫（原本跟著預設位置，前一列搬走就會跑掉）
 const EV_DROP = { fly: ['flights', 'flyAfter'], out: ['stays', 'outAfter'], in: ['stays', 'inAfter'], from: ['stays', 'fromAfter'], back: ['stays', 'backAfter'] };
+// 回傳復原用的函式（改回原本的值；原本沒記過的寫 null＝回預設位置）；沒有要寫的回傳 null
 function saveEvSpots({ was, ids }) {
   const prevOf = (list, x) => { const k = list.indexOf(x); return k > 0 ? list[k - 1] : ''; };
-  const moved = new Set();
+  const moved = new Set(), olds = [];
   ids.filter(x => x.startsWith('ev:')).forEach(x => {
     const after = prevOf(ids, x);
     if (was.includes(x) && prevOf(was, x) === after && !moved.has(after)) return;
@@ -1035,9 +1038,14 @@ function saveEvSpots({ was, ids }) {
     const [, kind, rid, date] = x.split(':');
     const [col, field] = EV_DROP[kind] || [];
     if (!col) return;
-    updateRecord(S.tripId, col, rid, { [date ? `${field}.${date}` : field]: after }, S.user, S.nickname)
+    const key = date ? `${field}.${date}` : field;
+    const doc = (col === 'flights' ? S.flightDocs : S.stayDocs).find(r => r.id === rid) || {};
+    const old = date ? doc[field]?.[date] : doc[field];
+    olds.push([col, rid, key, typeof old === 'string' ? old : null]);
+    updateRecord(S.tripId, col, rid, { [key]: after }, S.user, S.nickname)
       .catch(err => { console.error(err); toast('儲存失敗，請稍後再試'); });
   });
+  return olds.length ? () => Promise.all(olds.map(([col, rid, key, v]) => updateRecord(S.tripId, col, rid, { [key]: v }, S.user, S.nickname))) : null;
 }
 
 function onDrop(id, t) {
@@ -1076,8 +1084,7 @@ function onDrop(id, t) {
   const stops = o.ids.filter(x => !x.startsWith('ev:')), k = stops.indexOf(id);
   const day = stops.map(findItem).find(x => x && x.id !== id)?.day ?? (o.was.includes(id) ? findItem(id)?.day : null);
   if (!day) { toast('沒有放在行程裡，順序沒有改變'); return; }
-  moveItem(id, { day, beforeId: stops[k + 1] });
-  saveEvSpots(o);
+  moveItem(id, { day, beforeId: stops[k + 1] }, false, saveEvSpots(o));
 }
 
 function stopAll() {
