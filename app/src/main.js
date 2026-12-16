@@ -1008,47 +1008,54 @@ function syncTanks() {
   updateTrip(S.tripId, { totalTanks: total, tanksBy: by }).catch(err => console.warn('累計瓶數沒有更新', err));
 }
 
-// 放開的位置往前（dir -1）或往後（dir 1）找最近的一站，不算自動排進來的列、收藏和正在拖的那列；
-// 找不到回傳 ''（前面沒有站＝這天最前面），畫面上找不到那一列回傳 null
-function stopNear(t, skip, dir) {
-  const at = document.querySelector(`.item[data-iid="${CSS.escape(t.id)}"]`);
-  if (!at) return null;
-  const step = el => (dir < 0 ? el.previousElementSibling : el.nextElementSibling);
-  let el = t.before === (dir < 0) ? step(at) : at;
-  for (; el; el = step(el)) {
-    const id = el.matches('.item[data-iid]') ? el.dataset.iid : '';
-    if (id && id !== skip && !id.startsWith('ev:') && !id.startsWith('w:')) return id;
-  }
-  return '';
+// 拖曳後這天的新順序：只看可拖的列（每一站、班機、退房入住、從飯店出發、回到飯店），把拖的那列放到放開的位置
+// 放開的那一列不在畫面上回傳 null
+function dayOrder(id, t) {
+  const box = t.kind === 'item' && document.querySelector(`.item[data-iid="${CSS.escape(t.id)}"]`)?.closest('.items');
+  if (!box) return null;
+  const was = [...box.children].filter(el => el.matches('.item[data-iid]')).map(el => el.dataset.iid).filter(x => !x.startsWith('w:'));
+  const ids = was.filter(x => x !== id);
+  const j = ids.indexOf(t.id);
+  if (j < 0) return null;
+  ids.splice(t.before ? j : j + 1, 0, id);
+  return { was, ids };
 }
 
-// 退房、入住拖到別的位置：記在住宿資料「排在哪一站後面」，日期不變（要改日期到交通住宿）
-// 從飯店出發、回到飯店：每天位置不同，記在 fromAfter、backAfter 的那一天（id 最後一段是日期）
-const STAY_DROP = { out: ['outAfter', '退房'], in: ['inAfter', '入住'], from: ['fromAfter', '從飯店出發'], back: ['backAfter', '回到飯店'] };
-function dropStay(id, t) {
-  const [, kind, sid, date] = id.split(':');
-  const [field, label] = STAY_DROP[kind] || [];
-  if (!field) return;
-  const src = document.querySelector(`.item[data-iid="${CSS.escape(id)}"]`), dst = t.kind === 'item' && document.querySelector(`.item[data-iid="${CSS.escape(t.id)}"]`);
-  if (!dst || src?.closest('.items') !== dst.closest('.items')) { toast(`${label}只能在當天移動${date ? '' : '，日期請到交通住宿修改'}`); return; }
-  // 入住不能排在抵達班機前面（還沒落地就入住）：放開的位置在班機之前就不移動
-  const land = kind === 'in' && [...dst.closest('.items').querySelectorAll('.item.auto[data-land]')].pop();
-  if (land && (land === dst ? t.before : !(land.compareDocumentPosition(dst) & Node.DOCUMENT_POSITION_FOLLOWING))) { toast('入住要排在抵達班機後面'); return; }
-  const after = stopNear(t, id, -1);
-  if (after === null) return;
-  // 每天的位置只改那一天（fromAfter.日期），兩個人同時拖不同天不會互相蓋掉
-  updateRecord(S.tripId, 'stays', sid, { [date ? `${field}.${date}` : field]: after }, S.user, S.nickname)
-    .catch(err => { console.error(err); toast('儲存失敗，請稍後再試'); });
+// 班機、住宿排進來的列：不管時間，照使用者拖的位置排；記下「排在哪一列後面」（'' 是最前面），日期不變（要改日期到交通住宿）
+// 從飯店出發、回到飯店、班機每天位置不同，記在那一天（id 最後一段是日期）
+// 只寫前一列有變的；前一列是這次也要寫的班機住宿列時一起寫（原本跟著預設位置，前一列搬走就會跑掉）
+const EV_DROP = { fly: ['flights', 'flyAfter'], out: ['stays', 'outAfter'], in: ['stays', 'inAfter'], from: ['stays', 'fromAfter'], back: ['stays', 'backAfter'] };
+function saveEvSpots({ was, ids }) {
+  const prevOf = (list, x) => { const k = list.indexOf(x); return k > 0 ? list[k - 1] : ''; };
+  const moved = new Set();
+  ids.filter(x => x.startsWith('ev:')).forEach(x => {
+    const after = prevOf(ids, x);
+    if (was.includes(x) && prevOf(was, x) === after && !moved.has(after)) return;
+    moved.add(x);
+    const [, kind, rid, date] = x.split(':');
+    const [col, field] = EV_DROP[kind] || [];
+    if (!col) return;
+    updateRecord(S.tripId, col, rid, { [date ? `${field}.${date}` : field]: after }, S.user, S.nickname)
+      .catch(err => { console.error(err); toast('儲存失敗，請稍後再試'); });
+  });
 }
 
 function onDrop(id, t) {
   if (!t) { toast('沒有放在行程裡，順序沒有改變'); return; }
-  if (id.startsWith('ev:')) { dropStay(id, t); return; }
-  // 放在退房、入住那一列旁邊：改成放在它前後最近的一站旁邊
-  if (t.kind === 'item' && t.id.startsWith('ev:')) {
-    const prev = stopNear(t, id, -1), next = prev ? '' : stopNear(t, id, 1);
-    if (!prev && !next) { toast('沒有放在行程裡，順序沒有改變'); return; }
-    t = prev ? { kind: 'item', id: prev, before: false } : { kind: 'item', id: next, before: true };
+  // 拖班機、住宿列：只能在當天移動
+  if (id.startsWith('ev:')) {
+    const src = document.querySelector(`.item[data-iid="${CSS.escape(id)}"]`);
+    const o = src && dayOrder(id, t);
+    if (!o || !o.was.includes(id)) { toast('這一列只能在當天移動，日期請到交通住宿修改'); return; }
+    saveEvSpots(o);
+    return;
+  }
+  // 從收藏拖過來、放在班機住宿列旁邊：改成放在它前後最近的一站旁邊
+  if (id.startsWith('w:') && t.kind === 'item' && t.id.startsWith('ev:')) {
+    const o = dayOrder(id, t), k = o ? o.ids.indexOf(id) : -1;
+    const near = o && [...o.ids.slice(0, k).reverse().map(x => [x, false]), ...o.ids.slice(k + 1).map(x => [x, true])].find(([x]) => !x.startsWith('ev:') && x !== id);
+    if (!near) { toast('沒有放在行程裡，順序沒有改變'); return; }
+    t = { kind: 'item', id: near[0], before: near[1] };
   }
   // 從收藏拖過來的地點：拖到日期或某天就排在最後，拖到行程上就插在那個位置
   if (id.startsWith('w:')) {
@@ -1063,14 +1070,14 @@ function onDrop(id, t) {
     return;
   }
   if (t.kind === 'day') { if (t.d) moveItem(id, { day: t.d }); return; }
-  const ref = findItem(t.id);
-  if (!ref || !ref.day) return;
-  let beforeId = ref.id;
-  if (!t.before) {
-    const list = itemsOfDay(S.items, ref.day).filter(x => x.id !== id);
-    beforeId = list[list.findIndex(x => x.id === ref.id) + 1]?.id;
-  }
-  moveItem(id, { day: ref.day, beforeId });
+  // 一般行程：可以放在班機、住宿列的前後，排進來的列也跟著記下新位置
+  const o = dayOrder(id, t);
+  if (!o) return;
+  const stops = o.ids.filter(x => !x.startsWith('ev:')), k = stops.indexOf(id);
+  const day = stops.map(findItem).find(x => x && x.id !== id)?.day ?? (o.was.includes(id) ? findItem(id)?.day : null);
+  if (!day) { toast('沒有放在行程裡，順序沒有改變'); return; }
+  moveItem(id, { day, beforeId: stops[k + 1] });
+  saveEvSpots(o);
 }
 
 function stopAll() {
