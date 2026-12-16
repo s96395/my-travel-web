@@ -35,9 +35,10 @@ export function buildShare({ trip, items, flights, stays, cover, showNotes }) {
       ...(isMapLink(it.address) ? { mapUrl: it.address } : {}),
       ...(showNotes ? pick(it, ['note', 'tip']) : {}),
     })),
-    flights: flights.map(f => pick(f, ['leg', 'airline', 'flightNo', 'from', 'fromCity', 'fromTerminal', 'fromTz', 'dep', 'to', 'toCity', 'toTerminal', 'toTz', 'arr'])),
+    // id、flyAfter：班機拖曳過的位置（以日期分），住宿列也可能排在班機後面，要對得起來
+    flights: flights.map(f => ({ ...pick(f, ['id', 'leg', 'airline', 'flightNo', 'from', 'fromCity', 'fromTerminal', 'fromTz', 'dep', 'to', 'toCity', 'toTerminal', 'toTz', 'arr']), ...(f.flyAfter && typeof f.flyAfter === 'object' ? { flyAfter: f.flyAfter } : {}) })),
     // outAfter、inAfter：退房、入住拖曳過的位置（'' 是當天最前面，要保留）
-    stays: stays.map(s => ({ ...pick(s, ['name', 'checkInDate', 'checkOutDate', 'gid']), ...Object.fromEntries(['outAfter', 'inAfter'].filter(k => typeof s[k] === 'string').map(k => [k, s[k]])) })),
+    stays: stays.map(s => ({ ...pick(s, ['id', 'name', 'checkInDate', 'checkOutDate', 'gid']), ...Object.fromEntries(['outAfter', 'inAfter'].filter(k => typeof s[k] === 'string').map(k => [k, s[k]])) })),
   };
 }
 
