@@ -160,6 +160,7 @@ function render() {
   const pill = $('.dpill[aria-current="true"]');
   if (pill) { const row = pill.parentNode; row.scrollLeft += pill.getBoundingClientRect().left - row.getBoundingClientRect().left - (row.clientWidth - pill.offsetWidth) / 2; }
   syncDayArrows();
+  syncShareJump();
   // 地圖只在用到時才載入
   tourCheck();
   updateCheck();
@@ -180,6 +181,23 @@ function syncDayArrows() {
 }
 document.addEventListener('scroll', ev => { if (ev.target.classList?.contains('dpills')) syncDayArrows(); }, true);
 window.addEventListener('resize', syncDayArrows);
+
+// 分享頁：捲到哪一天，上方對應的按鈕就亮起來；按鈕多時把亮起的那顆捲到看得到的地方
+function syncShareJump() {
+  const bar = $('.shjump');
+  if (!bar) return;
+  const btns = [...bar.querySelectorAll('button')];
+  // 某一天的開頭捲到畫面上方約四分之一處，就算看到那一天
+  const top = bar.getBoundingClientRect().bottom, line = top + Math.max(24, (window.innerHeight - top) / 4);
+  const atEnd = window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+  let cur = null;
+  btns.forEach(b => { const sec = document.getElementById(`sh-${b.dataset.v}`); if (sec && sec.getBoundingClientRect().top <= line) cur = b; });
+  if (atEnd) cur = btns[btns.length - 1];
+  if (!cur || cur.getAttribute('aria-current') === 'true') return;
+  btns.forEach(b => b.setAttribute('aria-current', String(b === cur)));
+  bar.scrollTo({ left: cur.offsetLeft - (bar.clientWidth - cur.offsetWidth) / 2, behavior: 'smooth' });
+}
+window.addEventListener('scroll', syncShareJump, { passive: true });
 
 // 收藏連結算出的座標只到大約哪一區，地圖載入後逐一查精確位置，查到就存起來（每個地點只查一次）
 const tried = new Set();
