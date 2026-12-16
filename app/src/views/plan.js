@@ -562,11 +562,11 @@ function infoCard(S, trip, d, mini = false) {
     const no = pinsOf(its).filter(x => !far.has(x.id)).findIndex(x => x.id === it.id) + 1;
     const when = [timeBtn(S, it).trim(), it.stay ? `停留 ${esc(stayText(it.stay))}` : ''].filter(Boolean).join('・');
     const id = esc(it.id), main = it.backupOf && S.items.find(x => x.id === it.backupOf);
-    // 動作只留編輯、刪除（一般的站刪除＝移回收藏）；移到別天、調整順序用拖曳
+    // 動作只留編輯、移回收藏（區域卡片才是刪除）；移到別天、調整順序用拖曳
     const more = [
       `<button type="button" data-act="${it.kind === 'area' ? 'areaSheet' : 'editItem'}" ${it.kind === 'area' ? `data-area="${esc(it.area)}"` : `data-id="${id}"`}>編輯</button>`,
       main ? `<button type="button" data-act="backupOff" data-id="${id}">改回正式行程</button>` : '',
-      c.canDel ? `<button type="button" data-act="${it.kind === 'area' ? 'delItem' : 'backToWish'}" data-id="${id}">刪除</button>` : '',
+      c.canDel ? `<button type="button" data-act="${it.kind === 'area' ? 'delItem' : 'backToWish'}" data-id="${id}">${it.kind === 'area' ? '刪除' : '移回收藏'}</button>` : '',
     ].filter(Boolean);
     const addr = it.address && !isMapLink(it.address) ? esc(it.address) : '';
     const bk = backupsOf(S.items, it.id).map(b => esc(b.title)).join('、');
