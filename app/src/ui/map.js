@@ -157,14 +157,22 @@ async function goDest(tid, text, city) {
 // Google 地點的評分、營業時間、照片、電話、網站：在資訊卡按「查看即時景點資訊」才查（地點詳細資料 Enterprise）
 // 照片欄位只拿到照片代碼，不另外收費；照片要等使用者按「看照片」、圖片真的載入時才算一次照片費用
 export function cardMore(p) { return placeMore(p); }
+// 同一次打開網站內，同一個地點 30 分鐘內再查就用剛剛的結果（只放記憶體、不存資料庫；營業中與否每次照現在時間重算）
+const LIVE_KEEP = 30 * 60000, liveMemo = new Map();
+const memoGet = k => { const m = liveMemo.get(k); return m && Date.now() - m.at < LIVE_KEEP ? m.pl : null; };
+const memoSet = (k, pl) => liveMemo.set(k, { pl, at: Date.now() });
 const MORE_FIELDS = ['rating', 'userRatingCount', 'regularOpeningHours', 'utcOffsetMinutes', 'photos', 'nationalPhoneNumber', 'websiteURI'];
 async function placeMore(p) {
   if (!p.pid) { cardFn?.({ kind: 'place', p: { ...p, more: true } }); return; }
   cardFn?.({ kind: 'place', p: { ...p, loading: true } });
   try {
-    const { Place } = await window.google.maps.importLibrary('places');
-    const pl = new Place({ id: p.pid, requestedLanguage: 'zh-TW' });
-    await pl.fetchFields({ fields: MORE_FIELDS });
+    let pl = memoGet('more|' + p.pid);
+    if (!pl) {
+      const { Place } = await window.google.maps.importLibrary('places');
+      pl = new Place({ id: p.pid, requestedLanguage: 'zh-TW' });
+      await pl.fetchFields({ fields: MORE_FIELDS });
+      memoSet('more|' + p.pid, pl);
+    }
     const h = pl.regularOpeningHours;
     cardFn?.({ kind: 'place', p: { ...p, more: true, rating: pl.rating ?? null, ratingN: pl.userRatingCount || 0, hours: h?.weekdayDescriptions || null, off: pl.utcOffsetMinutes ?? null, open: h ? openAt(h.periods, pl.utcOffsetMinutes) : null, photo: pl.photos?.[0]?.getURI({ maxWidth: 640 }) || '', phone: pl.nationalPhoneNumber || '', web: pl.websiteURI || '' } });
   } catch (err) { seen(err); cardFn?.({ kind: 'place', p: { ...p, more: true } }); }
@@ -472,8 +480,8 @@ export async function attachSuggest(input, near, onPick, onSelf) {
       list.hidden = !list.children.length;
     } catch (err) { seen(err); close(); }
   }
-  input.addEventListener('input', ev => { if (ev.isComposing) return; clearTimeout(timer); timer = setTimeout(run, 250); });
-  input.addEventListener('compositionend', () => { clearTimeout(timer); timer = setTimeout(run, 250); });
+  input.addEventListener('input', ev => { if (ev.isComposing) return; clearTimeout(timer); timer = setTimeout(run, 400); });
+  input.addEventListener('compositionend', () => { clearTimeout(timer); timer = setTimeout(run, 400); });
   input.addEventListener('blur', () => setTimeout(close, 150));
   if (onMap) input.addEventListener('focus', () => { if (input.value.trim().length < 2) nearMenu(); });
   input.addEventListener('keydown', ev => {
@@ -820,9 +828,11 @@ export async function placeLive(p) {
   try { return await liveOf(p); } catch (err) { seen(err); return null; }
 }
 async function liveOf(p) {
+  const key = p.placeId ? 'live|' + p.placeId : `live|${p.title}|${p.lat}|${p.lng}`;
+  let pl = memoGet(key);
+  if (pl) return liveOut(pl);
   await loadApi();
   const { Place } = await window.google.maps.importLibrary('places');
-  let pl = null;
   if (p.placeId) {
     pl = new Place({ id: p.placeId, requestedLanguage: 'zh-TW' });
     await pl.fetchFields({ fields: LIVE_FIELDS });
@@ -836,6 +846,11 @@ async function liveOf(p) {
     }
   }
   if (!pl) return null;
+  memoSet(key, pl);
+  if (pl.id) memoSet('live|' + pl.id, pl); // 沒代碼的站查到後會補存代碼，下次用代碼的鍵也能直接用
+  return liveOut(pl);
+}
+function liveOut(pl) {
   const hours = pl.currentOpeningHours?.periods?.length ? pl.currentOpeningHours : pl.regularOpeningHours;
   const ph = pl.photos?.[0];
   return {
