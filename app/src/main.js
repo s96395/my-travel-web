@@ -854,7 +854,7 @@ async function moveItem(id, target, quiet = false, back = null) {
   render();
   // 提示寫出站名和移到哪裡，放錯了馬上看得出來，可以按「復原」
   const name = `「${it.title}」`, at = itemsOfDay(S.items, target.day).findIndex(x => x.id === id) + 1;
-  const undo = back ? async t => { await undoMoves(before)(t); await back(); } : undoMoves(before);
+  const undo = back ? async t => { await undoMoves(before)(t); await back(t); } : undoMoves(before);
   if (!quiet) undoable(S.tripId, from === target.day ? `${name}已移到第 ${at} 站` : from ? `${name}已從第 ${from} 天移到第 ${target.day} 天第 ${at} 站` : `${name}已排到第 ${target.day} 天`, undo);
   try { await saveMoves(S.tripId, updates, S.user, S.nickname); } catch (err) { console.error(err); toast('移動沒有儲存成功，請再試一次'); }
 }
@@ -1045,7 +1045,7 @@ function saveEvSpots({ was, ids }) {
     updateRecord(S.tripId, col, rid, { [key]: after }, S.user, S.nickname)
       .catch(err => { console.error(err); toast('儲存失敗，請稍後再試'); });
   });
-  return olds.length ? () => Promise.all(olds.map(([col, rid, key, v]) => updateRecord(S.tripId, col, rid, { [key]: v }, S.user, S.nickname))) : null;
+  return olds.length ? (tid = S.tripId) => Promise.all(olds.map(([col, rid, key, v]) => updateRecord(tid, col, rid, { [key]: v }, S.user, S.nickname))) : null;
 }
 
 function onDrop(id, t) {
