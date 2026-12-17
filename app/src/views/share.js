@@ -67,8 +67,9 @@ function ticket(data, d) {
   const areas = [...new Set(its.map(it => it.area).filter(Boolean))];
   const stay = (data.stays || []).find(s => date && s.checkInDate <= date && date < s.checkOutDate);
   const wd = date ? `（${'日一二三四五六'[parseDate(date).getDay()]}）` : '';
-  const evs = dayEvents(date, { flights: data.flights || [], stays: data.stays || [] }, its).filter(e => e.kind !== 'home');
-  const rows = buildDay(its, evs).map(r => (r.kind === 'item' ? row(r.it, t) : evRow(r)));
+  // 從飯店出發、回到飯店不顯示，但先排進去再拿掉：班機、入住可能排在它們後面
+  const evs = dayEvents(date, { flights: data.flights || [], stays: data.stays || [] }, its);
+  const rows = buildDay(its, evs).filter(r => r.kind !== 'home').map(r => (r.kind === 'item' ? row(r.it, t) : evRow(r)));
   return `<section class="shtk" id="sh-d${d}">
     <div class="main"><div class="band">DAY ${d}</div><div class="body">
       ${date ? `<span class="hd">${md(date)}${wd}</span>` : ''}${areas.length ? `<h2>${esc(areas.join('・\u200b'))}</h2>` : ''}
