@@ -1375,7 +1375,7 @@ const actions = {
     const canDel = !!(t && canDelRecord(t, it)), xy = Number.isFinite(it.lat) && Number.isFinite(it.lng);
     S.openIt = id; S.live = { id, st: mapsKey && xy ? 'idle' : 'none', canDel }; render();
   },
-  // 查看即時景點資訊：查到的只放在畫面上，收起或換一站就丟掉（不存、不快取）；查詢中再按不會重查
+  // 查看即時景點資訊：查到的只放在畫面上、不存資料庫；同一站 30 分鐘內再查用剛剛的結果（ui/map.js liveMemo）；查詢中再按不會重查
   async itemLive(el) {
     const id = el.dataset.id, it = findItem(id), L = S.live;
     if (S.offline || !it || L?.id !== id || L.st !== 'idle') return;
