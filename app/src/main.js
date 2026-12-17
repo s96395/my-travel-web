@@ -609,6 +609,11 @@ function undoable(tid, msg, fn) {
   pushUndo(tid, msg, fn);
   toast(msg);
 }
+// 移動行程的提示：只寫「已移動」，直接帶「復原」按鈕（使用者 12/17 要的）；詳細的步驟寫在標題列復原鈕的說明
+function undoToast(msg, fn) {
+  pushUndo(S.tripId, msg, fn);
+  toast('已移動', ['復原', 'undo']);
+}
 // 自動加到某天後的提示：按「改到別天」可以換天，換天的選單裡也能「不加了」復原
 function addedToast(tid, id, msg) {
   pushUndo(tid, msg, t => deleteItem(t, id));
@@ -846,7 +851,7 @@ async function moveItem(id, target, quiet = false, back = null) {
   const it = findItem(id);
   if (!it || S.offline) return;
   const updates = planMove(S.items, id, target);
-  if (!updates.length) { if (back && !quiet) undoable(S.tripId, `「${it.title}」的前後順序已調整`, back); return; }
+  if (!updates.length) { if (back && !quiet) undoToast(`「${it.title}」的前後順序已調整`, back); return; }
   const from = it.day, before = posOf(updates.map(u => u.id));
   const byId = new Map(updates.map(u => [u.id, u]));
   S.items = S.items.map(x => (byId.has(x.id) ? { ...x, ...byId.get(x.id) } : x));
@@ -855,7 +860,7 @@ async function moveItem(id, target, quiet = false, back = null) {
   // 提示寫出站名和移到哪裡，放錯了馬上看得出來，可以按「復原」
   const name = `「${it.title}」`, at = itemsOfDay(S.items, target.day).findIndex(x => x.id === id) + 1;
   const undo = back ? async t => { await undoMoves(before)(t); await back(t); } : undoMoves(before);
-  if (!quiet) undoable(S.tripId, from === target.day ? `${name}已移到第 ${at} 站` : from ? `${name}已從第 ${from} 天移到第 ${target.day} 天第 ${at} 站` : `${name}已排到第 ${target.day} 天`, undo);
+  if (!quiet) undoToast(from === target.day ? `${name}已移到第 ${at} 站` : from ? `${name}已從第 ${from} 天移到第 ${target.day} 天第 ${at} 站` : `${name}已排到第 ${target.day} 天`, undo);
   try { await saveMoves(S.tripId, updates, S.user, S.nickname); } catch (err) { console.error(err); toast('移動沒有儲存成功，請再試一次'); }
 }
 
@@ -1055,7 +1060,9 @@ function onDrop(id, t) {
     const src = document.querySelector(`.item[data-iid="${CSS.escape(id)}"]`);
     const o = src && dayOrder(id, t);
     if (!o || !o.was.includes(id)) { toast('這一列只能在當天移動，日期請到交通住宿修改'); return; }
-    saveEvSpots(o);
+    // 班機、住宿列拖錯了也能按標題列的「復原」
+    const back = saveEvSpots(o);
+    if (back) undoToast('位置已調整', back);
     return;
   }
   // 從收藏拖過來、放在班機住宿列旁邊：改成放在它前後最近的一站旁邊
