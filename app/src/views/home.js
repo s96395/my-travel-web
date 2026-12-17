@@ -119,7 +119,10 @@ function startPlay(steps, ids, total) {
     if (!st || !info) return endPlay();
     showIsles(st.fresh);
     info.hidden = false;
-    info.textContent = `${st.start.slice(0, 7).replace('-', '.')} ${st.name}・${st.fresh.map(id => countryInfo(id).name).join('、')}`;
+    const ym = st.start.slice(0, 7).replace('-', '.');
+    // 旅程名稱開頭已經寫了同一個年月（例如「2021.09恆春」）就不再重複加
+    const dated = String(st.name || '').replace(/^(\d{4})[.\-/年]?(\d{2})/, '$1.$2').startsWith(ym);
+    info.textContent = `${dated ? '' : ym + ' '}${st.name}・${st.fresh.map(id => countryInfo(id).name).join('、')}`;
   }, gap);
 }
 const playSet = S => {
