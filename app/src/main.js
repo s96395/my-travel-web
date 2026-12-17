@@ -1055,7 +1055,9 @@ function onDrop(id, t) {
     const src = document.querySelector(`.item[data-iid="${CSS.escape(id)}"]`);
     const o = src && dayOrder(id, t);
     if (!o || !o.was.includes(id)) { toast('這一列只能在當天移動，日期請到交通住宿修改'); return; }
-    saveEvSpots(o);
+    // 班機、住宿列拖錯了也能按標題列的「復原」
+    const back = saveEvSpots(o);
+    if (back) pushUndo(S.tripId, '班機、住宿的位置已調整', back);
     return;
   }
   // 從收藏拖過來、放在班機住宿列旁邊：改成放在它前後最近的一站旁邊
